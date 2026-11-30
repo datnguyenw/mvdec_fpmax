@@ -237,12 +237,14 @@ def _load_partial(
     data: StudyData,
     algorithm: str,
     seeds: tuple[int, ...],
+    ffs: bool,
 ) -> tuple[list[dict], dict[str, np.ndarray]]:
     """Rows and labels of an unfinished earlier run of this group, to resume from.
 
     A setting is kept only when every one of its scored rows has its labels; the
     ``none`` stage only when every report seed has a row and not every fit failed
-    (a systemic failure is retried). Anything else is redone.
+    (a systemic failure is retried). With ``ffs``, a setting saved without its
+    fpmax_ffs rows (by a ``ffs=False`` run) is also redone.
     """
 
     csv_path = out_dir / f"{stem}.csv"
@@ -275,6 +277,15 @@ def _load_partial(
         for row in rows
         if row["arm"] != "none" and _has_labels(row) and _label_key(row) not in labels
     }
+    if ffs:
+        with_ffs = {_row_setting(row) for row in rows if row["arm"] == "fpmax_ffs"}
+        incomplete |= {
+            _row_setting(row)
+            for row in rows
+            if row["arm"] == "fpmax"
+            and not pd.isna(row["seed"])
+            and _row_setting(row) not in with_ffs
+        }
     kept = [row for row in rows if _row_setting(row) not in incomplete]
     keys = {_label_key(row) for row in kept if _has_labels(row)}
     return kept, {key: value for key, value in labels.items() if key in keys}
@@ -312,8 +323,9 @@ def _run_setting(
     none_fits: dict[int, ArmFit],
     rows: list[dict],
     saved_labels: dict[str, np.ndarray],
+    ffs: bool,
 ) -> None:
-    """Add the fpmax and fpmax_ffs rows of one grid setting for every report seed."""
+    """Add the fpmax (and, with ``ffs``, fpmax_ffs) rows of one grid setting."""
 
     key = _setting_key(setting)
     shared = {
@@ -326,6 +338,8 @@ def _run_setting(
         rows.append(_fit_row(data, reference, algorithm, "fpmax", seed, fit, **shared))
         if fit.labels is not None:
             saved_labels[f"fpmax__{key}__{seed}"] = fit.labels
+        if not ffs:
+            continue
 
         baseline = none_fits[seed]
         if baseline.labels is None:
@@ -373,6 +387,7 @@ def run_group(
     study: StudyConfig,
     out_dir: Path,
     stem_suffix: str = "",
+    ffs: bool = True,
 ) -> Path:
     """Run every arm on every report seed and write the CSV plus a labels archive.
 
@@ -381,7 +396,8 @@ def run_group(
     results loader drops those duplicates.
 
     Arms: ``none`` (no itemsets) and, per grid setting, ``fpmax`` (all itemsets) and
-    ``fpmax_ffs`` (forward-selected itemsets). ``kmeans`` only has ``none``. A setting
+    ``fpmax_ffs`` (forward-selected itemsets; skipped when ``ffs`` is False).
+    ``kmeans`` only has ``none``. A setting
     that mined nothing, too much, or was skipped gets one seedless row with its
     status. Files are rewritten after each stage so a later failure keeps earlier rows,
     and a rerun of an unfinished group resumes after its last saved setting.
@@ -397,7 +413,7 @@ def run_group(
     out_dir = Path(out_dir)
     stem = f"{data.name}__{algorithm}{stem_suffix}"
     rows, saved_labels = _load_partial(
-        out_dir, stem, data, algorithm, study.report_seeds
+        out_dir, stem, data, algorithm, study.report_seeds, ffs
     )
     done_settings = {_row_setting(row) for row in rows} - {None}
     _log(f"Start {stem}: {data.n_rows} rows, seeds {list(study.report_seeds)}")
@@ -464,6 +480,7 @@ def run_group(
                 none_fits,
                 rows,
                 saved_labels,
+                ffs,
             )
             _write_outputs(rows, saved_labels, out_dir, stem)
             _log(

@@ -97,6 +97,11 @@ def main() -> None:
         help="Cluster a DEKM dataset's rows on their tf-idf vectors instead of the "
         "embedding (the traditional K-Means baseline); kmeans only.",
     )
+    parser.add_argument(
+        "--no-ffs",
+        action="store_true",
+        help="Skip the fpmax_ffs arm (forward feature selection); fpmax only.",
+    )
     args = parser.parse_args()
     if args.tfidf and args.algorithm != "kmeans":
         parser.error("--tfidf is the K-Means baseline; use --algorithm kmeans.")
@@ -117,7 +122,15 @@ def main() -> None:
     data = load_named_dataset(args.dataset, study, single_seed)
     if args.tfidf:
         data = tfidf_backbone(data)
-    print(run_group(data, args.algorithm, study, args.out_dir, stem_suffix=suffix))
+    path = run_group(
+        data,
+        args.algorithm,
+        study,
+        args.out_dir,
+        stem_suffix=suffix,
+        ffs=not args.no_ffs,
+    )
+    print(path)
 
 
 if __name__ == "__main__":

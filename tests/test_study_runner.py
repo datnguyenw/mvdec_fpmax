@@ -377,3 +377,28 @@ def test_progress_is_logged_per_setting(tmp_path, capsys):
     assert f"[1/{total}] uniform-3-0.6" in out
     assert f"[{total}/{total}]" in out
     assert "Done toy__kprototypes" in out
+
+
+def test_without_ffs_only_the_fpmax_arm_runs(tmp_path, monkeypatch):
+    def no_ffs(*args, **kwargs):
+        raise AssertionError("FFS must not run")
+
+    monkeypatch.setattr(study_runner, "forward_select_itemsets", no_ffs)
+
+    frame = _read(run_group(_data(), "kprototypes", STUDY, tmp_path, ffs=False))
+
+    assert set(frame["arm"]) == {"none", "fpmax"}
+    assert (frame[frame["arm"] == "fpmax"]["status"] == "ok").any()
+    with np.load(tmp_path / "toy__kprototypes.labels.npz") as archive:
+        assert not any(key.startswith("fpmax_ffs__") for key in archive.files)
+
+
+def test_an_ffs_run_redoes_settings_saved_without_ffs(tmp_path):
+    data = _data()
+    path = run_group(data, "kprototypes", STUDY, tmp_path, ffs=False)
+    path.with_suffix(".done").unlink()
+
+    resumed = _read(run_group(data, "kprototypes", STUDY, tmp_path))
+    clean = _read(run_group(data, "kprototypes", STUDY, tmp_path / "clean"))
+
+    pd.testing.assert_frame_equal(_comparable(resumed), _comparable(clean))

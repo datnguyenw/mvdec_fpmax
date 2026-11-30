@@ -47,6 +47,15 @@ def test_job_command_uses_seed_shard_flag(tmp_path):
     assert command[command.index("--seeds") + 1] == "4"
     assert command[command.index("--dataset") + 1] == "iris"
     assert command[command.index("--algorithm") + 1] == "kmeans"
+    assert "--no-ffs" not in command
+
+
+def test_job_command_passes_no_ffs(tmp_path):
+    job = Job("iris", "kprototypes", 4)
+
+    command = job_command(DEFAULT_STUDY_CONFIG_PATH, tmp_path, job, ffs=False)
+
+    assert command[-1] == "--no-ffs"
 
 
 def test_existing_output_is_skipped_and_failures_are_reported(tmp_path, monkeypatch):

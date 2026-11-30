@@ -50,7 +50,7 @@ def test_tfidf_flag_runs_kmeans_on_the_tfidf_rows(monkeypatch, tmp_path):
         run_fpmax_study, "tfidf_backbone", lambda data: f"tfidf of {data}"
     )
 
-    def fake_run_group(data, algorithm, study, out_dir, stem_suffix=""):
+    def fake_run_group(data, algorithm, study, out_dir, stem_suffix="", ffs=True):
         seen.update(data=data, algorithm=algorithm)
         return tmp_path
 
@@ -74,6 +74,24 @@ def test_tfidf_flag_runs_kmeans_on_the_tfidf_rows(monkeypatch, tmp_path):
     run_fpmax_study.main()
 
     assert seen == {"data": "tfidf of dekm rows", "algorithm": "kmeans"}
+
+
+def test_no_ffs_flag_turns_ffs_off(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(run_fpmax_study, "load_named_dataset", lambda *a: "rows")
+
+    def fake_run_group(data, algorithm, study, out_dir, stem_suffix="", ffs=True):
+        seen["ffs"] = ffs
+        return tmp_path
+
+    monkeypatch.setattr(run_fpmax_study, "run_group", fake_run_group)
+    argv = ["run", "--dataset", "dekm_reuters", "--algorithm", "kprototypes"]
+    argv += ["--seeds", "2", "--out-dir", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", [*argv, "--no-ffs"])
+
+    run_fpmax_study.main()
+
+    assert seen == {"ffs": False}
 
 
 def test_tfidf_flag_is_kmeans_only(monkeypatch, tmp_path):

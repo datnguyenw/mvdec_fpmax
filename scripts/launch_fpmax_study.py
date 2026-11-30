@@ -79,10 +79,10 @@ def missing_inputs(study: StudyConfig, jobs: list[Job]) -> list[Path]:
     return sorted(path for path in paths if not path.exists())
 
 
-def job_command(config: Path, out_dir: Path, job: Job) -> list[str]:
+def job_command(config: Path, out_dir: Path, job: Job, ffs: bool = True) -> list[str]:
     """Command line that runs one job."""
 
-    return [
+    command = [
         sys.executable,
         str(RUN_SCRIPT),
         "--config",
@@ -96,6 +96,7 @@ def job_command(config: Path, out_dir: Path, job: Job) -> list[str]:
         "--seeds",
         str(job.seed),
     ]
+    return command if ffs else [*command, "--no-ffs"]
 
 
 def _worker_environment() -> dict[str, str]:
@@ -109,6 +110,7 @@ def run_jobs(
     config: Path,
     out_dir: Path,
     workers: int,
+    ffs: bool = True,
 ) -> list[Job]:
     """Run pending jobs with at most ``workers`` subprocesses; return failures."""
 
@@ -124,7 +126,7 @@ def run_jobs(
             job = pending.pop(0)
             log = (log_dir / f"{job_output_path(out_dir, job).stem}.log").open("w")
             process = subprocess.Popen(
-                job_command(config, out_dir, job),
+                job_command(config, out_dir, job, ffs),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 env=_worker_environment(),
@@ -155,6 +157,11 @@ def main() -> int:
     parser.add_argument("--datasets", nargs="*", default=None)
     parser.add_argument("--algorithms", nargs="*", default=list(ALGORITHM_CHOICES))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--no-ffs",
+        action="store_true",
+        help="Skip the fpmax_ffs arm; use a separate --out-dir from FFS runs.",
+    )
     args = parser.parse_args()
 
     study = load_study_config(args.config)
@@ -183,7 +190,9 @@ def main() -> int:
             f"{len(missing)} DEKM bundles are missing ({names}, ...); export them "
             "from the Kaggle run or pass --datasets without the DEKM datasets."
         )
-    failed = run_jobs(jobs, args.config, args.out_dir, args.workers)
+    failed = run_jobs(
+        jobs, args.config, args.out_dir, args.workers, ffs=not args.no_ffs
+    )
     print(f"done: {len(jobs)} jobs, {len(failed)} failed")
     for job in failed:
         print(f"FAILED {job}")
