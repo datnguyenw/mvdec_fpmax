@@ -5,7 +5,9 @@ from the grid, so the whole distribution of outcomes is reported.
 """
 
 import hashlib
+from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
@@ -182,17 +184,100 @@ def _fit_row(
     )
 
 
+def _labels_path(out_dir: Path, stem: str) -> Path:
+    return out_dir / f"{stem}.labels.npz"
+
+
 def _write_outputs(
     rows: list[dict],
     saved_labels: dict[str, np.ndarray],
     out_dir: Path,
     stem: str,
 ) -> Path:
+    """Write labels, then the CSV, each through a temporary file and a rename.
+
+    The CSV is written last, so every row it holds has its labels on disk even if
+    the process stops between the two writes.
+    """
+
     out_dir.mkdir(parents=True, exist_ok=True)
+    labels_path = _labels_path(out_dir, stem)
+    labels_tmp = labels_path.with_name(f"{labels_path.stem}.tmp.npz")
+    np.savez_compressed(labels_tmp, **saved_labels)
+    labels_tmp.replace(labels_path)
     csv_path = out_dir / f"{stem}.csv"
-    pd.DataFrame(rows, columns=list(STUDY_COLUMNS)).to_csv(csv_path, index=False)
-    np.savez_compressed(out_dir / f"{stem}.labels.npz", **saved_labels)
+    csv_tmp = csv_path.with_suffix(".csv.tmp")
+    pd.DataFrame(rows, columns=list(STUDY_COLUMNS)).to_csv(csv_tmp, index=False)
+    csv_tmp.replace(csv_path)
     return csv_path
+
+
+def _row_setting(row: dict) -> FpmaxSetting | None:
+    if pd.isna(row["strategy"]):
+        return None
+    return FpmaxSetting(
+        str(row["strategy"]), int(row["n_bins"]), float(row["min_support"])
+    )
+
+
+def _label_key(row: dict) -> str:
+    setting = _row_setting(row)
+    if setting is None:
+        return f"{row['arm']}__{int(row['seed'])}"
+    return f"{row['arm']}__{_setting_key(setting)}__{int(row['seed'])}"
+
+
+def _has_labels(row: dict) -> bool:
+    return not pd.isna(row["seed"]) and not pd.isna(row["labels_hash"])
+
+
+def _load_partial(
+    out_dir: Path,
+    stem: str,
+    data: StudyData,
+    algorithm: str,
+    seeds: tuple[int, ...],
+) -> tuple[list[dict], dict[str, np.ndarray]]:
+    """Rows and labels of an unfinished earlier run of this group, to resume from.
+
+    A setting is kept only when every one of its scored rows has its labels; the
+    ``none`` stage only when every report seed has a row and not every fit failed
+    (a systemic failure is retried). Anything else is redone.
+    """
+
+    csv_path = out_dir / f"{stem}.csv"
+    labels_path = _labels_path(out_dir, stem)
+    if not csv_path.exists() or not labels_path.exists():
+        return [], {}
+    frame = pd.read_csv(csv_path, dtype={"seed": "Int64", "n_bins": "Int64"})
+    frame["error"] = frame["error"].fillna("")
+    if not frame.empty and (
+        set(frame["dataset"]) != {data.name} or set(frame["algorithm"]) != {algorithm}
+    ):
+        msg = f"{csv_path} belongs to another dataset or algorithm; remove it."
+        raise ValueError(msg)
+    rows = [
+        {key: (np.nan if value is pd.NA else value) for key, value in row.items()}
+        for row in frame.to_dict("records")
+    ]
+    with np.load(labels_path, allow_pickle=False) as archive:
+        labels = {key: archive[key] for key in archive.files}
+
+    none_rows = [row for row in rows if row["arm"] == "none"]
+    if (
+        {int(row["seed"]) for row in none_rows} != set(seeds)
+        or all(row["status"] == "error" for row in none_rows)
+        or any(_has_labels(row) and _label_key(row) not in labels for row in none_rows)
+    ):
+        return [], {}
+    incomplete = {
+        _row_setting(row)
+        for row in rows
+        if row["arm"] != "none" and _has_labels(row) and _label_key(row) not in labels
+    }
+    kept = [row for row in rows if _row_setting(row) not in incomplete]
+    keys = {_label_key(row) for row in kept if _has_labels(row)}
+    return kept, {key: value for key, value in labels.items() if key in keys}
 
 
 def done_marker_path(csv_path: Path) -> Path:
@@ -209,6 +294,12 @@ def shard_suffix(seeds: tuple[int, ...]) -> str:
 
 def _setting_key(setting: FpmaxSetting) -> str:
     return f"{setting.strategy}-{setting.n_bins}-{setting.min_support}"
+
+
+def _log(message: str) -> None:
+    """One timestamped progress line, flushed so a log file shows it at once."""
+
+    print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {message}", flush=True)
 
 
 def _run_setting(
@@ -292,7 +383,8 @@ def run_group(
     Arms: ``none`` (no itemsets) and, per grid setting, ``fpmax`` (all itemsets) and
     ``fpmax_ffs`` (forward-selected itemsets). ``kmeans`` only has ``none``. A setting
     that mined nothing, too much, or was skipped gets one seedless row with its
-    status. Files are rewritten after each stage so a later failure keeps earlier rows.
+    status. Files are rewritten after each stage so a later failure keeps earlier rows,
+    and a rerun of an unfinished group resumes after its last saved setting.
     """
 
     if algorithm not in ALGORITHMS:
@@ -304,22 +396,51 @@ def run_group(
     )
     out_dir = Path(out_dir)
     stem = f"{data.name}__{algorithm}{stem_suffix}"
-    rows: list[dict] = []
-    saved_labels: dict[str, np.ndarray] = {}
+    rows, saved_labels = _load_partial(
+        out_dir, stem, data, algorithm, study.report_seeds
+    )
+    done_settings = {_row_setting(row) for row in rows} - {None}
+    _log(f"Start {stem}: {data.n_rows} rows, seeds {list(study.report_seeds)}")
+    if rows:
+        _log(f"Resuming {stem}: {len(done_settings)} grid settings already done.")
 
     none_fits: dict[int, ArmFit] = {}
-    for seed in study.report_seeds:
-        fit = fit_arm(data, algorithm, None, seed, study)
-        none_fits[seed] = fit
-        rows.append(_fit_row(data, reference, algorithm, "none", seed, fit))
-        if fit.labels is not None:
-            saved_labels[f"none__{seed}"] = fit.labels
-    _write_outputs(rows, saved_labels, out_dir, stem)
+    if rows:
+        for row in rows:
+            if row["arm"] == "none":
+                seed = int(row["seed"])
+                none_fits[seed] = ArmFit(
+                    labels=saved_labels.get(f"none__{seed}"),
+                    status=str(row["status"]),
+                    cost=float("nan"),
+                    error=row["error"] or None,
+                    fit_seconds=float(row["fit_seconds"]),
+                    init=None,
+                )
+    else:
+        for seed in study.report_seeds:
+            fit = fit_arm(data, algorithm, None, seed, study)
+            none_fits[seed] = fit
+            rows.append(_fit_row(data, reference, algorithm, "none", seed, fit))
+            if fit.labels is not None:
+                saved_labels[f"none__{seed}"] = fit.labels
+        _write_outputs(rows, saved_labels, out_dir, stem)
+        _log(f"Baseline (no itemsets) done: {[r['status'] for r in rows]}")
 
     if algorithm != "kmeans":
+        started = perf_counter()
         blocks = build_grid_blocks(data, study)
-        for setting, block in blocks.items():
+        n_ok = sum(block.status == "ok" for block in blocks.values())
+        _log(
+            f"Mined {len(blocks)} settings in {perf_counter() - started:.0f}s: "
+            f"{n_ok} with itemsets"
+        )
+        for index, (setting, block) in enumerate(blocks.items(), start=1):
+            if setting in done_settings:
+                continue
+            progress = f"[{index}/{len(blocks)}] {_setting_key(setting)}"
             if block.status != "ok":
+                _log(f"{progress}: {block.status}")
                 rows.append(
                     _row(
                         data,
@@ -332,6 +453,7 @@ def run_group(
                     )
                 )
                 continue
+            started = perf_counter()
             _run_setting(
                 data,
                 algorithm,
@@ -344,6 +466,10 @@ def run_group(
                 saved_labels,
             )
             _write_outputs(rows, saved_labels, out_dir, stem)
+            _log(
+                f"{progress}: ok, {block.n_itemsets} itemsets, "
+                f"{perf_counter() - started:.0f}s"
+            )
 
     csv_path = _write_outputs(rows, saved_labels, out_dir, stem)
     none_rows = [r for r in rows if r["arm"] == "none"]
@@ -353,4 +479,5 @@ def run_group(
         raise RuntimeError(msg)
     # The CSV is rewritten after every stage, so only this marker proves completion.
     done_marker_path(csv_path).write_text("done", encoding="utf-8")
+    _log(f"Done {stem}")
     return csv_path

@@ -262,3 +262,118 @@ def test_failed_group_has_no_done_marker(tmp_path, monkeypatch):
         run_group(_data(), "kmeans", STUDY, tmp_path)
 
     assert not (tmp_path / "toy__kmeans.done").exists()
+
+
+KEY_COLUMNS = ["arm", "seed", "strategy", "n_bins", "min_support"]
+RESUME_STUDY = dataclasses.replace(
+    STUDY, fpmax_strategies=("uniform", "quantile"), fpmax_min_supports=(0.4, 0.3)
+)
+
+
+def _comparable(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.drop(columns=["fit_seconds"]).fillna({"error": ""})
+    return frame.sort_values(KEY_COLUMNS).reset_index(drop=True)
+
+
+def _interrupt_on_second_setting(monkeypatch):
+    seen: list[tuple[str, ...]] = []
+    real_fit = study_runner.fit_arm
+
+    def fit(data, algorithm, itemsets, seed, study, restarts=None):
+        if itemsets is not None:
+            columns = tuple(itemsets.columns)
+            if columns not in seen:
+                seen.append(columns)
+            if len(seen) == 2:
+                raise KeyboardInterrupt
+        return real_fit(data, algorithm, itemsets, seed, study, restarts)
+
+    monkeypatch.setattr(study_runner, "fit_arm", fit)
+
+
+def test_an_interrupted_group_resumes_after_its_last_saved_setting(
+    tmp_path, monkeypatch
+):
+    data = _data()
+    blocks = build_grid_blocks(data, RESUME_STUDY).values()
+    assert len({tuple(b.columns.columns) for b in blocks if b.status == "ok"}) >= 2
+    clean = _read(run_group(data, "kprototypes", RESUME_STUDY, tmp_path / "clean"))
+
+    with monkeypatch.context() as patch:
+        _interrupt_on_second_setting(patch)
+        with pytest.raises(KeyboardInterrupt):
+            run_group(data, "kprototypes", RESUME_STUDY, tmp_path / "resumed")
+    partial = _read(tmp_path / "resumed" / "toy__kprototypes.csv")
+    assert 0 < (partial["arm"] == "fpmax").sum() < (clean["arm"] == "fpmax").sum()
+
+    fitted: list[object] = []
+    real_fit = study_runner.fit_arm
+
+    def counting_fit(data, algorithm, itemsets, seed, study, restarts=None):
+        fitted.append(None if itemsets is None else tuple(itemsets.columns))
+        return real_fit(data, algorithm, itemsets, seed, study, restarts)
+
+    monkeypatch.setattr(study_runner, "fit_arm", counting_fit)
+    path = run_group(data, "kprototypes", RESUME_STUDY, tmp_path / "resumed")
+
+    assert None not in fitted  # the none arm was not refitted
+    pd.testing.assert_frame_equal(_comparable(_read(path)), _comparable(clean))
+    assert path.with_suffix(".done").exists()
+    with np.load(tmp_path / "resumed" / "toy__kprototypes.labels.npz") as resumed:
+        with np.load(tmp_path / "clean" / "toy__kprototypes.labels.npz") as fresh:
+            assert sorted(resumed.files) == sorted(fresh.files)
+
+
+def test_a_setting_whose_labels_are_missing_is_redone(tmp_path):
+    data = _data()
+    path = run_group(data, "kprototypes", STUDY, tmp_path)
+    before = _read(path)
+    labels_path = tmp_path / "toy__kprototypes.labels.npz"
+    with np.load(labels_path) as archive:
+        labels = {key: archive[key] for key in archive.files}
+    dropped = next(key for key in labels if key.startswith("fpmax__"))
+    del labels[dropped]
+    np.savez_compressed(labels_path, **labels)
+    path.with_suffix(".done").unlink()
+
+    after = _read(run_group(data, "kprototypes", STUDY, tmp_path))
+
+    pd.testing.assert_frame_equal(_comparable(after), _comparable(before))
+    with np.load(labels_path) as archive:
+        assert dropped in archive.files
+
+
+def test_resuming_rejects_files_of_another_dataset(tmp_path):
+    run_group(_data(), "kprototypes", STUDY, tmp_path)
+    csv_path = tmp_path / "toy__kprototypes.csv"
+    frame = _read(csv_path)
+    frame["dataset"] = "other"
+    frame.to_csv(csv_path, index=False)
+
+    with pytest.raises(ValueError, match="another dataset"):
+        run_group(_data(), "kprototypes", STUDY, tmp_path)
+
+
+def test_a_systemic_failure_is_retried_from_scratch(tmp_path, monkeypatch):
+    def always_fail(data, algorithm, itemsets, seed, study, restarts=None):
+        return ArmFit(None, "error", float("nan"), "bad", 0.0, None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(study_runner, "fit_arm", always_fail)
+        with pytest.raises(RuntimeError):
+            run_group(_data(), "kprototypes", STUDY, tmp_path)
+
+    frame = _read(run_group(_data(), "kprototypes", STUDY, tmp_path))
+
+    assert (frame[frame["arm"] == "none"]["status"] == "ok").all()
+
+
+def test_progress_is_logged_per_setting(tmp_path, capsys):
+    run_group(_data(), "kprototypes", STUDY, tmp_path)
+
+    out = capsys.readouterr().out
+    total = len(build_grid_blocks(_data(), STUDY))
+    assert "Start toy__kprototypes" in out
+    assert f"[1/{total}] uniform-3-0.6" in out
+    assert f"[{total}/{total}]" in out
+    assert "Done toy__kprototypes" in out
