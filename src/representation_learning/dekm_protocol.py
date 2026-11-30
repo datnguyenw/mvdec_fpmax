@@ -20,6 +20,19 @@ DEKM_PAPER_TEXT_FULL_BATCH_2021_PROTOCOL_ID = (
     "dekm_f_2021_paper_text_seeded_modern_runtime_v1"
 )
 DEKM_RELEASED_PROTOCOL_ID = DEKM_MODERN_PROTOCOL_ID
+# Modern deterministic runtime with a small network for low-dimensional tables.
+DEKM_TABULAR_PROTOCOL_ID = "dekm_small_tabular_deterministic_v1"
+NO_INPUT_NORMALIZATION = "none"
+RELEASED_HIDDEN_UNITS = (500, 500, 2000)
+TABULAR_HIDDEN_UNITS = (32, 32, 64)
+
+
+def hidden_units(protocol_id: str) -> tuple[int, ...]:
+    """Encoder hidden layer sizes of a protocol; the decoder mirrors them."""
+
+    if protocol_id == DEKM_TABULAR_PROTOCOL_ID:
+        return TABULAR_HIDDEN_UNITS
+    return RELEASED_HIDDEN_UNITS
 
 
 @dataclass(frozen=True)
@@ -64,6 +77,7 @@ class DekmConfig:
             DEKM_20NEWS_SKLEARN_2021_PROTOCOL_ID,
             DEKM_FULL_BATCH_2021_PROTOCOL_ID,
             DEKM_PAPER_TEXT_FULL_BATCH_2021_PROTOCOL_ID,
+            DEKM_TABULAR_PROTOCOL_ID,
         }:
             raise ValueError(f"Unsupported DEKM protocol: {self.protocol_id}.")
         if self.kernel_initializer not in {"glorot_uniform", "uniform"}:
@@ -77,6 +91,7 @@ class DekmConfig:
         if self.input_normalization not in {
             "release_l2_unit_norm",
             "paper_mean_squared_norm_one",
+            NO_INPUT_NORMALIZATION,
         }:
             raise ValueError("Unsupported DEKM input-normalization policy.")
         if not 0 <= self.assignment_change_tolerance < 1:
@@ -89,8 +104,8 @@ class DekmConfig:
         return {
             "protocol_id": self.protocol_id,
             "architecture": {
-                "encoder_units": [500, 500, 2000, self.latent_dim],
-                "decoder_units": [2000, 500, 500],
+                "encoder_units": [*hidden_units(self.protocol_id), self.latent_dim],
+                "decoder_units": list(reversed(hidden_units(self.protocol_id))),
                 "hidden_activation": "relu",
                 "kernel_initializer": self.kernel_initializer,
             },

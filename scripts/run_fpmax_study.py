@@ -16,6 +16,7 @@ from pipeline.study_config import (
 )
 from pipeline.study_data import (
     StudyData,
+    load_application_dekm_bundle,
     load_application_study_data,
     load_dekm_study_bundle,
     load_uci_study_data,
@@ -43,13 +44,15 @@ def load_named_dataset(
             / study.dekm.bundle_dir
             / study.dekm.bundle_name(name, report_seed)
         )
+        if name in study.dekm.application_study_names:
+            return load_application_dekm_bundle(path)
         return load_dekm_study_bundle(path, n_rows=study.dekm.n_rows)
     if name in study.uci_datasets:
         return load_uci_study_data(name, PROJECT_DIR / study.uci_data_dir)
     if name in study.applications:
         spec = study.applications[name]
         return load_application_study_data(
-            name, PROJECT_DIR / spec.csv_path, spec.n_clusters
+            name, PROJECT_DIR / spec.csv_path, spec.n_clusters, spec.scaling
         )
     known = sorted([*study.uci_datasets, *study.applications, *study.dekm.study_names])
     msg = f"Unknown dataset {name!r}; configured datasets: {known}."

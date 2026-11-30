@@ -19,6 +19,8 @@ KPROTOTYPES_INITS = ("huang", "cao")
 MAX_RESTARTS = 1000  # restart seeds are seed * 1000 + restart
 MAX_SEED = 1_000_000
 MIN_FFS_ROWS = 10
+# How an application CSV is scaled before clustering; "none" keeps it as stored.
+APPLICATION_SCALINGS = ("minmax", "zscore", "none")
 
 
 @dataclass(frozen=True)
@@ -53,10 +55,11 @@ class ApplicationSpec:
 
     csv_path: str
     n_clusters: int
+    scaling: str
 
 
 def dekm_study_name(public_name: str) -> str:
-    """Study name of a DEKM text dataset: ``REUTERS`` becomes ``dekm_reuters``."""
+    """Study name of a DEKM dataset: ``REUTERS`` becomes ``dekm_reuters``."""
 
     return f"dekm_{public_name.lower()}"
 
@@ -66,19 +69,35 @@ class DekmSpec:
     """DEKM backbone: study bundles exported from the GPU runs.
 
     Report seed ``s`` clusters the embedding trained with seed
-    ``embedding_seed_offset + s``; every bundle holds the same ``n_rows`` objects.
+    ``embedding_seed_offset + s``. Every text bundle holds the same ``n_rows``
+    objects; an application bundle holds every row of its application dataset,
+    embedded in ``application_latent_dim`` dimensions.
     """
 
     bundle_dir: str
     datasets: tuple[str, ...]
     embedding_seed_offset: int
     n_rows: int
+    applications: tuple[str, ...]
+    application_latent_dim: int
+
+    @property
+    def text_study_names(self) -> tuple[str, ...]:
+        """Study names of the DEKM text datasets, e.g. ``dekm_reuters``."""
+
+        return tuple(dekm_study_name(name) for name in self.datasets)
+
+    @property
+    def application_study_names(self) -> tuple[str, ...]:
+        """Study names of the DEKM application datasets, e.g. ``dekm_tiki_raw``."""
+
+        return tuple(dekm_study_name(name) for name in self.applications)
 
     @property
     def study_names(self) -> tuple[str, ...]:
-        """Study dataset names, e.g. ``dekm_reuters``."""
+        """Every DEKM study dataset name."""
 
-        return tuple(dekm_study_name(name) for name in self.datasets)
+        return (*self.text_study_names, *self.application_study_names)
 
     def bundle_name(self, study_name: str, report_seed: int) -> str:
         """File name of the bundle a (dataset, report seed) job clusters."""
@@ -174,7 +193,14 @@ def _subset(values: object, allowed: tuple[str, ...], where: str) -> tuple[str, 
 def _dekm_spec(payload: object) -> DekmSpec:
     raw = _exact_keys(
         payload,
-        {"bundle_dir", "datasets", "embedding_seed_offset", "n_rows"},
+        {
+            "bundle_dir",
+            "datasets",
+            "embedding_seed_offset",
+            "n_rows",
+            "applications",
+            "application_latent_dim",
+        },
         "data.dekm",
     )
     datasets = _subset(
@@ -188,11 +214,23 @@ def _dekm_spec(payload: object) -> DekmSpec:
     if n_rows < MIN_FFS_ROWS:
         msg = f"Study config data.dekm.n_rows must be at least {MIN_FFS_ROWS}."
         raise ValueError(msg)
+    applications = raw["applications"]
+    if (
+        not isinstance(applications, list)
+        or any(not isinstance(name, str) for name in applications)
+        or len(set(applications)) != len(applications)
+    ):
+        msg = "Study config data.dekm.applications must be a list of unique names."
+        raise ValueError(msg)
     return DekmSpec(
         bundle_dir=str(raw["bundle_dir"]),
         datasets=datasets,
         embedding_seed_offset=offset,
         n_rows=n_rows,
+        applications=tuple(applications),
+        application_latent_dim=_positive_int(
+            raw["application_latent_dim"], "data.dekm.application_latent_dim"
+        ),
     )
 
 
@@ -298,11 +336,18 @@ def load_study_config(path: Path = DEFAULT_STUDY_CONFIG_PATH) -> StudyConfig:
     applications = {}
     for name, spec in applications_raw.items():
         spec = _exact_keys(
-            spec, {"csv_path", "n_clusters"}, f"data.applications.{name}"
+            spec, {"csv_path", "n_clusters", "scaling"}, f"data.applications.{name}"
         )
+        if spec["scaling"] not in APPLICATION_SCALINGS:
+            msg = (
+                f"Study config data.applications.{name}.scaling must be one of "
+                f"{APPLICATION_SCALINGS}, got {spec['scaling']!r}."
+            )
+            raise ValueError(msg)
         applications[name] = ApplicationSpec(
             csv_path=str(spec["csv_path"]),
             n_clusters=_positive_int(spec["n_clusters"], f"{name}.n_clusters"),
+            scaling=spec["scaling"],
         )
     uci_datasets = data["uci_datasets"]
     if (
@@ -314,6 +359,13 @@ def load_study_config(path: Path = DEFAULT_STUDY_CONFIG_PATH) -> StudyConfig:
         msg = "Study config data.uci_datasets must be a non-empty list of unique names."
         raise ValueError(msg)
     dekm = _dekm_spec(data["dekm"])
+    unknown_applications = sorted(set(dekm.applications) - set(applications))
+    if unknown_applications:
+        msg = (
+            "Study config data.dekm.applications names unknown applications: "
+            f"{unknown_applications}."
+        )
+        raise ValueError(msg)
     names = [*uci_datasets, *applications, *dekm.study_names]
     if len(set(names)) != len(names):
         msg = "Study config dataset names must be unique across all sources."

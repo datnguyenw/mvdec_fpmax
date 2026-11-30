@@ -22,10 +22,10 @@ STUDY = dataclasses.replace(
 
 
 def test_jobs_cover_every_dataset_algorithm_seed():
-    jobs = build_jobs(STUDY, ["iris", "tiki"], ["intuitive", "kprototypes"])
+    jobs = build_jobs(STUDY, ["iris", "tiki_raw"], ["intuitive", "kprototypes"])
 
     assert len(jobs) == 2 * 2 * 3
-    assert Job("tiki", "kprototypes", 2) in jobs
+    assert Job("tiki_raw", "kprototypes", 2) in jobs
 
 
 def test_kmeans_skipped_for_categorical_only_datasets():

@@ -28,7 +28,9 @@ def test_default_config_loads_and_matches_constraints():
     assert study.intuitive.restarts == 3
     assert study.intuitive.for_dataset("heart_cleveland_5").mu == 0.44
     assert study.intuitive.for_dataset("unseen").beta == 2.0
-    assert set(study.applications) == {"tiki", "airpollution"}
+    assert set(study.applications) == {"tiki_raw", "tiki_zscore", "airpollution"}
+    assert study.applications["tiki_raw"].scaling == "none"
+    assert study.applications["tiki_zscore"].scaling == "zscore"
     assert len(study.uci_datasets) == 8
 
 
@@ -128,11 +130,31 @@ def test_ffs_restarts_cannot_exceed_intuitive_restarts(tmp_path):
 def test_dekm_pairs_each_report_seed_with_one_embedding_seed():
     dekm = load_study_config(DEFAULT_STUDY_CONFIG_PATH).dekm
 
-    assert dekm.study_names == ("dekm_reuters", "dekm_rcv1", "dekm_20news")
+    assert dekm.text_study_names == ("dekm_reuters", "dekm_rcv1", "dekm_20news")
+    assert dekm.application_study_names == ("dekm_tiki_raw", "dekm_tiki_zscore")
+    assert dekm.study_names == (*dekm.text_study_names, *dekm.application_study_names)
+    assert dekm.application_latent_dim == 4
+    assert dekm.bundle_name("dekm_tiki_zscore", 3) == "dekm_tiki_zscore__seed-45.npz"
     assert dekm.bundle_name("dekm_reuters", 0) == "dekm_reuters__seed-42.npz"
     assert dekm.bundle_name("dekm_20news", 9) == "dekm_20news__seed-51.npz"
     with pytest.raises(ValueError, match="DEKM"):
         dekm.bundle_name("iris", 0)
+
+
+def test_application_scaling_must_be_known(tmp_path):
+    payload = _payload()
+    payload["data"]["applications"]["tiki_raw"]["scaling"] = "robust"
+
+    with pytest.raises(ValueError, match="scaling"):
+        load_study_config(_write(tmp_path, payload))
+
+
+def test_dekm_applications_must_be_configured_applications(tmp_path):
+    payload = _payload()
+    payload["data"]["dekm"]["applications"] = ["tiki"]
+
+    with pytest.raises(ValueError, match="unknown applications"):
+        load_study_config(_write(tmp_path, payload))
 
 
 def test_dataset_names_must_not_collide_across_sources(tmp_path):

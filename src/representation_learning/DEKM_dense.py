@@ -46,6 +46,7 @@ from representation_learning.dekm_protocol import (
     assignment_change_count,
     build_frozen_greedy_target,
     config_hash,
+    hidden_units,
     sequential_batch_indices,
     sorted_eigendecomposition,
     within_cluster_scatter,
@@ -258,13 +259,17 @@ def build_model(
     input_dim: int,
     latent_dim: int,
     kernel_initializer: str,
+    encoder_units: tuple[int, ...],
 ) -> Any:
-    """Build the released dense DEKM autoencoder and concatenated output."""
+    """Build the dense DEKM autoencoder and concatenated output.
+
+    The decoder mirrors ``encoder_units``; the released network is 500-500-2000.
+    """
 
     layers = tf.keras.layers
     inputs = layers.Input(shape=(input_dim,), name="features")
     values = inputs
-    for index, units in enumerate((500, 500, 2000), start=1):
+    for index, units in enumerate(encoder_units, start=1):
         values = layers.Dense(
             units,
             activation="relu",
@@ -278,7 +283,7 @@ def build_model(
     )(values)
 
     values = embedding
-    for index, units in enumerate((2000, 500, 500), start=1):
+    for index, units in enumerate(reversed(encoder_units), start=1):
         values = layers.Dense(
             units,
             activation="relu",
@@ -340,12 +345,15 @@ def run_refinement(
     tf: Any,
     model: Any,
     features: np.ndarray,
-    true_labels: np.ndarray,
+    true_labels: np.ndarray | None,
     n_clusters: int,
     config: DekmConfig,
     seed: int,
 ) -> RefinementResult:
-    """Run the official alternating K-Means and greedy DEKM updates."""
+    """Run the official alternating K-Means and greedy DEKM updates.
+
+    ``true_labels`` only feed the logged ACC/NMI; ``None`` (unlabeled data) logs NaN.
+    """
 
     optimizer = tf.keras.optimizers.Adam()
     previous_labels = np.full(len(features), -1, dtype=int)
@@ -383,18 +391,22 @@ def run_refinement(
             )
             transformed_embedding = embedding @ eigenvectors
             transformed_centroids = centroids @ eigenvectors
-            metrics = compute_external_metrics(
-                true_labels,
-                labels,
-                n_clusters=n_clusters,
-            )
+            if true_labels is None:
+                acc = nmi = float("nan")
+            else:
+                metrics = compute_external_metrics(
+                    true_labels,
+                    labels,
+                    n_clusters=n_clusters,
+                )
+                acc, nmi = metrics.acc, metrics.nmi
             refreshes_completed += 1
             logs.append(
                 {
                     "refresh": refreshes_completed,
                     "step": step,
-                    "acc": metrics.acc,
-                    "nmi": metrics.nmi,
+                    "acc": acc,
+                    "nmi": nmi,
                     "loss_mean": loss_mean,
                     "changed_assignments": changed,
                     "changed_fraction": changed / len(features),
@@ -410,7 +422,7 @@ def run_refinement(
             )
             print(
                 f"refresh={refreshes_completed} step={step} "
-                f"acc={metrics.acc:.5f} nmi={metrics.nmi:.5f} "
+                f"acc={acc:.5f} nmi={nmi:.5f} "
                 f"changed={changed}/{len(features)} loss={loss_mean}"
             )
             kmeans_n_init = max(1, int(kmeans.n_iter_) * 2)
@@ -554,6 +566,7 @@ def run_one_seed(
         dataset.X.shape[1],
         config.latent_dim,
         config.kernel_initializer,
+        hidden_units(config.protocol_id),
     )
     pretrain_path = run_dir / "pretrain.weights.h5"
     final_path = run_dir / "final.weights.h5"

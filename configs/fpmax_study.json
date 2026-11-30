@@ -49,14 +49,17 @@
       "chess_ten_fifteen"
     ],
     "applications": {
-      "tiki": {"csv_path": "data/preprocessed_data/tiki_preprocessed.csv", "n_clusters": 5},
-      "airpollution": {"csv_path": "data/preprocessed_data/data_demvk.csv", "n_clusters": 4}
+      "tiki_raw": {"csv_path": "data/preprocessed_data/tiki_preprocessed.csv", "n_clusters": 5, "scaling": "none"},
+      "tiki_zscore": {"csv_path": "data/preprocessed_data/tiki_preprocessed.csv", "n_clusters": 5, "scaling": "zscore"},
+      "airpollution": {"csv_path": "data/preprocessed_data/data_demvk.csv", "n_clusters": 4, "scaling": "minmax"}
     },
     "dekm": {
       "bundle_dir": "output/dekm_bundles",
       "datasets": ["REUTERS", "RCV1", "20NEWS"],
       "embedding_seed_offset": 42,
-      "n_rows": 2000
+      "n_rows": 2000,
+      "applications": ["tiki_raw", "tiki_zscore"],
+      "application_latent_dim": 4
     }
   }
 }

@@ -1,6 +1,7 @@
 """Uniform input for the FP-Max study: one object for every backbone."""
 
 import dataclasses
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,10 +77,30 @@ def load_uci_study_data(key: str, data_dir: Path) -> StudyData:
     )
 
 
+def load_application_frame(csv_path: Path, scaling: str) -> pd.DataFrame:
+    """Read an application CSV and scale its columns.
+
+    ``minmax`` maps each column to [0, 1], ``zscore`` standardizes each column on
+    these rows (a constant column becomes 0.0) and ``none`` keeps the stored values.
+    """
+
+    frame = pd.read_csv(csv_path).astype(float).reset_index(drop=True)
+    if scaling == "minmax":
+        return _scaled_numeric(frame)
+    if scaling == "zscore":
+        std = frame.std(ddof=0).replace(0.0, 1.0)
+        return (frame - frame.mean()) / std
+    if scaling == "none":
+        return frame
+    msg = f"Unknown application scaling {scaling!r}."
+    raise ValueError(msg)
+
+
 def load_application_study_data(
     name: str,
     csv_path: Path,
     n_clusters: int,
+    scaling: str,
 ) -> StudyData:
     """Load an unlabeled numeric application dataset.
 
@@ -87,8 +108,7 @@ def load_application_study_data(
     distance the K-Means baseline uses, so the baseline is never disadvantaged.
     """
 
-    frame = pd.read_csv(csv_path)
-    numeric = _scaled_numeric(frame)
+    numeric = load_application_frame(csv_path, scaling)
     return StudyData(
         name=name,
         backbone="raw",
@@ -207,6 +227,87 @@ def load_dekm_study_bundle(path: Path, n_rows: int | None = None) -> StudyData:
         n_clusters=int(values["n_clusters"]),
         reference_df=pd.DataFrame(np.asarray(values["reference"], dtype=float)),
         reference_metric="cosine",
+    )
+
+
+APPLICATION_BUNDLE_KEYS = (
+    "embedding",
+    "reference",
+    "reference_columns",
+    "dataset",
+    "n_clusters",
+    "source_sha256",
+    "embedding_seed",
+)
+
+
+def file_sha256(path: Path) -> str:
+    """SHA-256 of a file's bytes."""
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write_application_dekm_bundle(
+    out_path: Path,
+    dataset: str,
+    embedding: np.ndarray,
+    reference: pd.DataFrame,
+    n_clusters: int,
+    source_sha256: str,
+    embedding_seed: int,
+) -> Path:
+    """Save one DEKM run on an application dataset as a self-contained ``.npz``.
+
+    Every row is kept. ``reference`` is the scaled table DEKM was trained on; it is
+    the Euclidean scoring space, shared by every arm of that dataset.
+    """
+
+    embedding = np.asarray(embedding, dtype=np.float32)
+    if embedding.ndim != 2 or len(embedding) != len(reference):
+        msg = "The embedding must have one row per reference row."
+        raise ValueError(msg)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        out_path,
+        embedding=embedding,
+        reference=reference.to_numpy(dtype=np.float64),
+        reference_columns=np.array([str(column) for column in reference.columns]),
+        dataset=np.array(dataset),
+        n_clusters=np.array(int(n_clusters)),
+        source_sha256=np.array(source_sha256),
+        embedding_seed=np.array(int(embedding_seed)),
+    )
+    return out_path
+
+
+def load_application_dekm_bundle(path: Path) -> StudyData:
+    """Load a bundle written by ``write_application_dekm_bundle`` (no labels)."""
+
+    with np.load(Path(path), allow_pickle=False) as bundle:
+        missing = sorted(set(APPLICATION_BUNDLE_KEYS) - set(bundle.files))
+        if missing:
+            msg = f"DEKM application bundle {path} lacks {missing}."
+            raise ValueError(msg)
+        values = {key: bundle[key] for key in APPLICATION_BUNDLE_KEYS}
+    numeric = pd.DataFrame(np.asarray(values["embedding"], dtype=float))
+    numeric.columns = [f"emb_{index}" for index in range(numeric.shape[1])]
+    reference = pd.DataFrame(
+        np.asarray(values["reference"], dtype=float),
+        columns=[str(column) for column in values["reference_columns"]],
+    )
+    if len(reference) != len(numeric):
+        msg = f"DEKM application bundle {path} has inconsistent row counts."
+        raise ValueError(msg)
+    return StudyData(
+        name=dekm_study_name(str(values["dataset"])),
+        backbone="dekm",
+        numeric=numeric,
+        categorical=pd.DataFrame(index=numeric.index),
+        labels=None,
+        n_clusters=int(values["n_clusters"]),
+        reference_df=reference,
+        reference_metric="euclidean",
     )
 
 

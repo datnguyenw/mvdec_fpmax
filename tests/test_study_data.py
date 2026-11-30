@@ -11,10 +11,13 @@ from scipy.sparse import csr_matrix
 
 from pipeline import study_data
 from pipeline.study_data import (
+    load_application_dekm_bundle,
+    load_application_frame,
     load_application_study_data,
     load_dekm_study_bundle,
     load_uci_study_data,
     tfidf_backbone,
+    write_application_dekm_bundle,
     write_dekm_study_bundle,
 )
 
@@ -77,13 +80,51 @@ def test_application_data_is_unlabeled(tmp_path):
         path, index=False
     )
 
-    data = load_application_study_data("app", path, 2)
+    data = load_application_study_data("app", path, 2, "minmax")
 
     assert data.labels is None
     assert data.numeric.to_numpy().min() == 0.0
     assert data.numeric.to_numpy().max() == 1.0
     assert data.categorical.shape == (3, 0)
     assert data.reference_metric == "euclidean"
+
+
+def test_application_scalings(tmp_path):
+    path = tmp_path / "app.csv"
+    pd.DataFrame({"a": [1.0, 3.0, 5.0], "c": [7.0, 7.0, 7.0]}).to_csv(path, index=False)
+
+    raw = load_application_frame(path, "none")
+    zscore = load_application_frame(path, "zscore")
+
+    assert raw["a"].tolist() == [1.0, 3.0, 5.0]
+    np.testing.assert_allclose(zscore["a"].mean(), 0.0, atol=1e-12)
+    np.testing.assert_allclose(zscore["a"].std(ddof=0), 1.0)
+    assert zscore["c"].tolist() == [0.0, 0.0, 0.0]
+    with pytest.raises(ValueError, match="scaling"):
+        load_application_frame(path, "robust")
+
+
+def test_application_dekm_bundle_round_trip(tmp_path):
+    reference = pd.DataFrame({"a": [0.1, 0.2, 0.3], "b": [1.0, 2.0, 3.0]})
+    embedding = np.arange(12, dtype=float).reshape(3, 4)
+    path = write_application_dekm_bundle(
+        tmp_path / "dekm_app__seed-42.npz", "app", embedding, reference, 2, "sha", 42
+    )
+
+    data = load_application_dekm_bundle(path)
+
+    assert data.name == "dekm_app"
+    assert data.backbone == "dekm"
+    assert data.labels is None
+    assert data.n_clusters == 2
+    assert data.reference_metric == "euclidean"
+    assert list(data.numeric.columns) == ["emb_0", "emb_1", "emb_2", "emb_3"]
+    np.testing.assert_allclose(data.numeric.to_numpy(), embedding)
+    pd.testing.assert_frame_equal(data.reference_df, reference)
+    with pytest.raises(ValueError, match="one row per"):
+        write_application_dekm_bundle(
+            tmp_path / "bad.npz", "app", embedding[:2], reference, 2, "sha", 42
+        )
 
 
 def _dekm_fixture(tmp_path, monkeypatch, *, sha="sha", rows=6, sparse=False):

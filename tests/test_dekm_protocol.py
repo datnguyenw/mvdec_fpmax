@@ -313,3 +313,32 @@ def test_runtime_metadata_reports_nondeterministic_release_policy() -> None:
     assert metadata["deterministic_runtime_policy"] == "disabled"
     assert metadata["tensorflow_op_determinism"] is False
     assert metadata["tf_data_deterministic"] is False
+
+
+def test_tabular_protocol_uses_the_small_network() -> None:
+    from representation_learning.dekm_protocol import (
+        DEKM_TABULAR_PROTOCOL_ID,
+        NO_INPUT_NORMALIZATION,
+        RELEASED_HIDDEN_UNITS,
+        TABULAR_HIDDEN_UNITS,
+        hidden_units,
+    )
+
+    config = DekmConfig(
+        protocol_id=DEKM_TABULAR_PROTOCOL_ID,
+        input_normalization=NO_INPUT_NORMALIZATION,
+        latent_dim=4,
+    )
+    config.validate()
+    architecture = config.contract()["architecture"]
+
+    assert hidden_units(DEKM_TABULAR_PROTOCOL_ID) == TABULAR_HIDDEN_UNITS
+    assert hidden_units(DekmConfig().protocol_id) == RELEASED_HIDDEN_UNITS
+    assert architecture["encoder_units"] == [32, 32, 64, 4]
+    assert architecture["decoder_units"] == [64, 32, 32]
+    assert DekmConfig().contract()["architecture"]["encoder_units"] == [
+        500,
+        500,
+        2000,
+        10,
+    ]
