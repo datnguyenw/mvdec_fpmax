@@ -20,7 +20,7 @@ def _write(tmp_path, payload):
 def test_default_config_loads_and_matches_constraints():
     study = load_study_config(DEFAULT_STUDY_CONFIG_PATH)
 
-    assert study.report_seeds == tuple(range(10))
+    assert study.report_seeds == (0, 1, 2)
     assert study.max_itemsets == 60
     assert study.ffs_min_improvement == 0.005
     assert study.ffs_max_rows == 1500
