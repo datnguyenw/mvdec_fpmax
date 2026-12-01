@@ -69,6 +69,15 @@ def test_kprototypes_mixed_with_itemsets_runs():
     assert fit.status == "ok"
 
 
+def test_kprototypes_numeric_only_baseline_uses_the_kprototypes_engine():
+    fit = fit_arm(_data(categorical=False), "kprototypes", None, 0, STUDY)
+
+    # Same inits as the FP-Max arms, not the K-Means fallback's k-means++.
+    assert fit.status == "ok"
+    assert fit.init in STUDY.kprototypes_init_methods
+    assert len(np.unique(fit.labels)) == 2
+
+
 class _RecordingModel:
     """Intuitive stand-in that records its inputs and returns scripted labels."""
 

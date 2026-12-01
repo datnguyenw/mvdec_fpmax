@@ -17,6 +17,7 @@ STATUS_INVALID = "invalid_partition"
 STATUS_ERROR = "error"
 STATUS_NOT_APPLICABLE = "not_applicable"
 RESTART_SEED_STRIDE = 1000
+CONSTANT_COLUMN = "_constant"
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,13 @@ def _fit_kprototypes_family(
         categorical = pd.DataFrame(index=data.numeric.index)
     else:
         categorical = _categorical_frame(data, itemsets)
+        if categorical.shape[1] == 0 and data.numeric.shape[1]:
+            # kmodes' KPrototypes needs a categorical column. A constant one adds
+            # zero dissimilarity, so the no-itemset baseline is fitted by the same
+            # engine, inits and restarts as the FP-Max arms it is compared with.
+            categorical = pd.DataFrame(
+                {CONSTANT_COLUMN: "0"}, index=data.numeric.index, dtype=object
+            )
     numeric_cols = list(data.numeric.columns)
     combined = pd.concat([data.numeric, categorical], axis=1)
     categorical_idx = list(
