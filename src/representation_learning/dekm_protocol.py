@@ -19,6 +19,9 @@ DEKM_FULL_BATCH_2021_PROTOCOL_ID = "dekm_f_2021_official_source_full_batch_v1"
 DEKM_PAPER_TEXT_FULL_BATCH_2021_PROTOCOL_ID = (
     "dekm_f_2021_paper_text_seeded_modern_runtime_v1"
 )
+FULL_BATCH_PROTOCOL_IDS = frozenset(
+    {DEKM_FULL_BATCH_2021_PROTOCOL_ID, DEKM_PAPER_TEXT_FULL_BATCH_2021_PROTOCOL_ID}
+)
 DEKM_RELEASED_PROTOCOL_ID = DEKM_MODERN_PROTOCOL_ID
 # Modern deterministic runtime with a small network for low-dimensional tables.
 DEKM_TABULAR_PROTOCOL_ID = "dekm_small_tabular_deterministic_v1"
@@ -98,6 +101,12 @@ class DekmConfig:
             msg = "assignment_change_tolerance must be in the range [0, 1)."
             raise ValueError(msg)
 
+    @property
+    def full_batch_refinement(self) -> bool:
+        """DEKM_F: every refinement update uses the whole dataset."""
+
+        return self.protocol_id in FULL_BATCH_PROTOCOL_IDS
+
     def contract(self) -> dict[str, object]:
         """Return the immutable released-code behavior plus runtime values."""
 
@@ -122,12 +131,8 @@ class DekmConfig:
                 "optimizer": "adam_default",
                 "batching": (
                     "full_dataset_each_update"
-                    if self.protocol_id
-                    in {
-                        DEKM_FULL_BATCH_2021_PROTOCOL_ID,
-                        DEKM_PAPER_TEXT_FULL_BATCH_2021_PROTOCOL_ID,
-                    }
-                    else "sequential_wraparound"
+                    if self.full_batch_refinement
+                    else "released_index_rule_with_empty_batch"
                 ),
                 "eigenvalue_order": "ascending",
                 "eigen_solver": self.eigen_solver,
@@ -248,14 +253,20 @@ def sequential_batch_indices(
     batch_size: int,
     batch_index: int,
 ) -> tuple[np.ndarray, int]:
-    """Return one released-code sequential batch and the next wrapped index."""
+    """Return one released-code sequential batch and the next index.
+
+    This is the released index rule verbatim: the index advances while
+    ``(index + 1) * batch_size <= n_samples``. When ``batch_size`` divides
+    ``n_samples`` the step after the last full batch is therefore empty (REUTERS
+    with its 10,000-row batch alternates full and empty steps), and Adam still
+    moves the weights on that empty step through its momentum.
+    """
 
     if n_samples < 1 or batch_size < 1 or batch_index < 0:
         raise ValueError("n_samples, batch_size, and batch_index must be valid.")
     start = batch_index * batch_size
-    if start >= n_samples:
-        start = 0
-        batch_index = 0
+    if start > n_samples:
+        raise ValueError("batch_index points past the end of the data.")
     stop = min(start + batch_size, n_samples)
-    next_index = batch_index + 1 if stop < n_samples else 0
+    next_index = batch_index + 1 if (batch_index + 1) * batch_size <= n_samples else 0
     return np.arange(start, stop, dtype=int), next_index

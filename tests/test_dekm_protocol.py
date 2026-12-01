@@ -160,7 +160,9 @@ def test_official_source_minibatch_protocol_uses_256_rows() -> None:
 
     assert config.protocol_id == DEKM_RELEASE_MINIBATCH_2021_PROTOCOL_ID
     assert config.refinement_batch_size == 256
-    assert config.contract()["refinement"]["batching"] == "sequential_wraparound"
+    assert config.contract()["refinement"]["batching"] == (
+        "released_index_rule_with_empty_batch"
+    )
     assert method_name(config) == "DEKM"
 
 
@@ -279,6 +281,29 @@ def test_sequential_batches_wrap_after_the_final_partial_batch() -> None:
     np.testing.assert_array_equal(third, [4])
     np.testing.assert_array_equal(wrapped, [0, 1])
     assert final_index == 1
+
+
+def test_sequential_batches_follow_the_released_empty_step_when_size_divides() -> None:
+    sizes = []
+    batch_index = 0
+    for _ in range(6):
+        indices, batch_index = sequential_batch_indices(10_000, 10_000, batch_index)
+        sizes.append(len(indices))
+
+    # Released DEKM on REUTERS (batch 10,000) alternates full and empty steps.
+    assert sizes == [10_000, 0, 10_000, 0, 10_000, 0]
+
+
+def test_only_dekm_f_protocols_refine_on_the_full_dataset() -> None:
+    dekm = DekmConfig(protocol_id=DEKM_RELEASE_2021_PROTOCOL_ID)
+    dekm_f = DekmConfig(protocol_id=DEKM_FULL_BATCH_2021_PROTOCOL_ID)
+
+    assert not dekm.full_batch_refinement
+    assert dekm_f.full_batch_refinement
+    assert dekm.contract()["refinement"]["batching"] == (
+        "released_index_rule_with_empty_batch"
+    )
+    assert dekm_f.contract()["refinement"]["batching"] == "full_dataset_each_update"
 
 
 def test_tensorflow_determinism_is_enabled_and_reported() -> None:

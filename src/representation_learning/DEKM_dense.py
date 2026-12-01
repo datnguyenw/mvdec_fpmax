@@ -431,11 +431,14 @@ def run_refinement(
                 steps_completed = step
                 break
 
-        indices, batch_index = sequential_batch_indices(
-            len(features),
-            config.refinement_batch_size,
-            batch_index,
-        )
+        if config.full_batch_refinement:
+            indices = np.arange(len(features))
+        else:
+            indices, batch_index = sequential_batch_indices(
+                len(features),
+                config.refinement_batch_size,
+                batch_index,
+            )
         batch_target = build_frozen_greedy_target(
             transformed_embedding[indices],
             transformed_centroids,
@@ -458,7 +461,8 @@ def run_refinement(
         optimizer.apply_gradients(
             zip(gradients, model.trainable_variables, strict=True)
         )
-        loss_mean = float(tf.reduce_mean(per_sample_loss).numpy())
+        if len(indices):
+            loss_mean = float(tf.reduce_mean(per_sample_loss).numpy())
         steps_completed = step + 1
 
     return RefinementResult(
