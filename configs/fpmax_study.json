@@ -54,7 +54,7 @@
       "airpollution": {"csv_path": "data/preprocessed_data/data_demvk.csv", "n_clusters": 4, "scaling": "minmax"}
     },
     "dekm": {
-      "bundle_dir": "output/dekm_bundles",
+      "bundle_dir": "output/dekm_f_bundles",
       "datasets": ["REUTERS", "RCV1", "20NEWS"],
       "embedding_seed_offset": 42,
       "n_rows": 2000,
