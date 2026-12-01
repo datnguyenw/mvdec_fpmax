@@ -14,7 +14,7 @@ from loguru import logger
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_samples, silhouette_score
 
-from config import KPROTOTYPES_N_INIT, RANDOM_STATE
+from config import KPROTOTYPES_N_INIT, KPROTOTYPES_N_JOBS, RANDOM_STATE
 from intuitive_kprototypes import IntuitiveKPrototypes, NonMembershipStrategy
 
 DEFAULT_INIT_METHODS = ("huang", "cao")
@@ -373,6 +373,7 @@ def fit_kprototypes_by_cost(
                     n_init=KPROTOTYPES_N_INIT,
                     random_state=random_state,
                     verbose=0,
+                    n_jobs=KPROTOTYPES_N_JOBS,
                 )
                 fit_kwargs: dict[str, object] = {}
             else:
@@ -382,6 +383,7 @@ def fit_kprototypes_by_cost(
                     n_init=KPROTOTYPES_N_INIT,
                     random_state=random_state,
                     verbose=0,
+                    n_jobs=KPROTOTYPES_N_JOBS,
                 )
                 fit_kwargs = {"categorical": categorical_idx}
             try:
