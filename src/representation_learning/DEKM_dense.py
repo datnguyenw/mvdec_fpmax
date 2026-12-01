@@ -197,7 +197,7 @@ def build_config(args: argparse.Namespace) -> DekmConfig:
             kernel_initializer="uniform",
             eigen_solver="general_eig",
             kmeans_random_state="global",
-            deterministic_runtime=False,
+            deterministic_runtime=True,
             data_shuffle="release_random_0_99",
             input_normalization=RELEASE_L2_NORMALIZATION,
             refinement_batch_size=(

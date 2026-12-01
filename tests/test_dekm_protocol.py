@@ -92,7 +92,7 @@ def test_release_2021_reuters_defaults_match_released_code() -> None:
     assert config.kernel_initializer == "uniform"
     assert config.eigen_solver == "general_eig"
     assert config.kmeans_random_state == "global"
-    assert config.deterministic_runtime is False
+    assert config.deterministic_runtime is True
     assert config.data_shuffle == "release_random_0_99"
     assert config.input_normalization == RELEASE_L2_NORMALIZATION
     assert config.refinement_batch_size == 10_000
