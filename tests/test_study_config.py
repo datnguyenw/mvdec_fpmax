@@ -21,9 +21,9 @@ def test_default_config_loads_and_matches_constraints():
     study = load_study_config(DEFAULT_STUDY_CONFIG_PATH)
 
     assert study.report_seeds == (0, 1, 2)
-    assert study.max_itemsets == 60
+    assert study.max_itemsets is None
     assert study.ffs_min_improvement == 0.005
-    assert study.ffs_max_rows == 1500
+    assert study.ffs_max_rows is None
     assert study.intuitive.mu_convention == "swapped"
     assert study.intuitive.restarts == 3
     assert study.intuitive.for_dataset("heart_cleveland_5").mu == 0.44
@@ -88,7 +88,22 @@ def test_min_supports_must_be_strictly_descending(tmp_path):
         (("data", "uci_datasets"), ["iris", "iris"], "unique"),
         (("data", "dekm", "datasets"), ["MNIST"], "dekm.datasets"),
         (("data", "dekm", "embedding_seed_offset"), -1, "embedding_seed_offset"),
-        (("data", "dekm", "n_rows"), 5, "n_rows"),
+        (("data", "dekm", "image_datasets"), ["CIFAR"], "image_datasets"),
+        (
+            ("data", "dekm", "n_rows"),
+            {
+                "REUTERS": 5,
+                "RCV1": 10000,
+                "20NEWS": 18846,
+                "MNIST": 70000,
+                "USPS": 9298,
+                "COIL20": 1440,
+                "FRGC": 2462,
+            },
+            "n_rows",
+        ),
+        (("data", "dekm", "n_rows"), {"REUTERS": 10000}, "n_rows"),
+        (("data", "dekm", "n_rows"), 10000, "n_rows"),
     ],
 )
 def test_invalid_values_are_rejected(tmp_path, path, value, match):
@@ -113,10 +128,20 @@ def test_per_dataset_typo_is_rejected(tmp_path):
 def test_cost_caps_are_loaded():
     study = load_study_config(DEFAULT_STUDY_CONFIG_PATH)
 
-    assert study.ffs_max_candidates == 15
-    assert study.ffs_max_steps == 5
+    assert study.ffs_max_candidates is None
+    assert study.ffs_max_steps is None
     assert study.ffs_restarts == 1
     assert study.intuitive.restarts == 3
+
+
+def test_ffs_caps_can_be_set_to_numbers(tmp_path):
+    payload = _payload()
+    payload["ffs"]["max_candidates"] = 15
+    payload["ffs"]["max_steps"] = 5
+
+    study = load_study_config(_write(tmp_path, payload))
+
+    assert (study.ffs_max_candidates, study.ffs_max_steps) == (15, 5)
 
 
 def test_ffs_restarts_cannot_exceed_intuitive_restarts(tmp_path):
@@ -132,8 +157,28 @@ def test_dekm_pairs_each_report_seed_with_one_embedding_seed():
 
     assert dekm.text_study_names == ("dekm_reuters", "dekm_rcv1", "dekm_20news")
     assert dekm.application_study_names == ("dekm_tiki_raw", "dekm_tiki_zscore")
-    assert dekm.study_names == (*dekm.text_study_names, *dekm.application_study_names)
+    assert dekm.image_study_names == (
+        "dekm_mnist",
+        "dekm_usps",
+        "dekm_coil20",
+        "dekm_frgc",
+    )
+    assert dekm.study_names == (
+        *dekm.text_study_names,
+        *dekm.image_study_names,
+        *dekm.application_study_names,
+    )
     assert dekm.application_latent_dim == 4
+    assert dekm.n_rows == {
+        "dekm_reuters": 10000,
+        "dekm_rcv1": 10000,
+        "dekm_20news": 18846,
+        "dekm_mnist": 70000,
+        "dekm_usps": 9298,
+        "dekm_coil20": 1440,
+        "dekm_frgc": 2462,
+    }
+    assert dekm.bundle_name("dekm_mnist", 2) == "dekm_mnist__seed-44.npz"
     assert dekm.bundle_name("dekm_tiki_zscore", 3) == "dekm_tiki_zscore__seed-45.npz"
     assert dekm.bundle_name("dekm_reuters", 0) == "dekm_reuters__seed-42.npz"
     assert dekm.bundle_name("dekm_20news", 9) == "dekm_20news__seed-51.npz"

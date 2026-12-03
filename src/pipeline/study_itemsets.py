@@ -37,7 +37,7 @@ class ItemsetBlock:
 def build_itemset_block(
     data: StudyData,
     setting: FpmaxSetting,
-    max_itemsets: int,
+    max_itemsets: int | None,
 ) -> ItemsetBlock:
     """Mine maximal frequent itemsets over the numeric and categorical attributes.
 
@@ -71,6 +71,6 @@ def build_itemset_block(
     empty = pd.DataFrame(index=block.index)
     if block.shape[1] == 0:
         return ItemsetBlock(empty, STATUS_NO_ITEMSETS, 0)
-    if block.shape[1] > max_itemsets:
+    if max_itemsets is not None and block.shape[1] > max_itemsets:
         return ItemsetBlock(empty, STATUS_TOO_MANY, int(block.shape[1]))
     return ItemsetBlock(block, STATUS_OK, int(block.shape[1]))

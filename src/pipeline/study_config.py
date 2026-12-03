@@ -21,6 +21,8 @@ MAX_SEED = 1_000_000
 MIN_FFS_ROWS = 10
 # How an application CSV is scaled before clustering; "none" keeps it as stored.
 APPLICATION_SCALINGS = ("minmax", "zscore", "none")
+# The image datasets of the DEKM paper's Table II (MNIST, USPS, COIL-20, FRGC).
+DEKM_IMAGE_DATASETS = ("MNIST", "USPS", "COIL20", "FRGC")
 
 
 @dataclass(frozen=True)
@@ -69,15 +71,17 @@ class DekmSpec:
     """DEKM backbone: study bundles exported from the GPU runs.
 
     Report seed ``s`` clusters the embedding trained with seed
-    ``embedding_seed_offset + s``. Every text bundle holds the same ``n_rows``
-    objects; an application bundle holds every row of its application dataset,
-    embedded in ``application_latent_dim`` dimensions.
+    ``embedding_seed_offset + s``. A text bundle holds ``n_rows[study name]`` objects
+    (the dataset's full size in the DEKM paper's Table II); an application bundle
+    holds every row of its application dataset, embedded in
+    ``application_latent_dim`` dimensions.
     """
 
     bundle_dir: str
     datasets: tuple[str, ...]
+    image_datasets: tuple[str, ...]
     embedding_seed_offset: int
-    n_rows: int
+    n_rows: dict[str, int]
     applications: tuple[str, ...]
     application_latent_dim: int
 
@@ -86,6 +90,12 @@ class DekmSpec:
         """Study names of the DEKM text datasets, e.g. ``dekm_reuters``."""
 
         return tuple(dekm_study_name(name) for name in self.datasets)
+
+    @property
+    def image_study_names(self) -> tuple[str, ...]:
+        """Study names of the DEKM image datasets, e.g. ``dekm_mnist``."""
+
+        return tuple(dekm_study_name(name) for name in self.image_datasets)
 
     @property
     def application_study_names(self) -> tuple[str, ...]:
@@ -97,7 +107,11 @@ class DekmSpec:
     def study_names(self) -> tuple[str, ...]:
         """Every DEKM study dataset name."""
 
-        return (*self.text_study_names, *self.application_study_names)
+        return (
+            *self.text_study_names,
+            *self.image_study_names,
+            *self.application_study_names,
+        )
 
     def bundle_name(self, study_name: str, report_seed: int) -> str:
         """File name of the bundle a (dataset, report seed) job clusters."""
@@ -116,11 +130,11 @@ class StudyConfig:
     fpmax_strategies: tuple[str, ...]
     fpmax_n_bins: tuple[int, ...]
     fpmax_min_supports: tuple[float, ...]
-    max_itemsets: int
+    max_itemsets: int | None
     ffs_min_improvement: float
-    ffs_max_rows: int
-    ffs_max_candidates: int
-    ffs_max_steps: int
+    ffs_max_rows: int | None
+    ffs_max_candidates: int | None
+    ffs_max_steps: int | None
     ffs_restarts: int
     kprototypes_init_methods: tuple[str, ...]
     intuitive: IntuitiveStudyParams
@@ -154,6 +168,12 @@ def _positive_int(value: object, where: str) -> int:
         msg = f"Study config {where} must be a positive integer."
         raise ValueError(msg)
     return value
+
+
+def _optional_positive_int(value: object, where: str) -> int | None:
+    """A positive integer cap, or ``None`` for no cap."""
+
+    return None if value is None else _positive_int(value, where)
 
 
 def _finite_number(value: object, where: str) -> float:
@@ -196,6 +216,7 @@ def _dekm_spec(payload: object) -> DekmSpec:
         {
             "bundle_dir",
             "datasets",
+            "image_datasets",
             "embedding_seed_offset",
             "n_rows",
             "applications",
@@ -206,14 +227,27 @@ def _dekm_spec(payload: object) -> DekmSpec:
     datasets = _subset(
         raw["datasets"], tuple(PUBLIC_DATASET_SPECS), "data.dekm.datasets"
     )
+    image_datasets = _subset(
+        raw["image_datasets"], DEKM_IMAGE_DATASETS, "data.dekm.image_datasets"
+    )
     offset = raw["embedding_seed_offset"]
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         msg = "Study config data.dekm.embedding_seed_offset must be a non-negative int."
         raise ValueError(msg)
-    n_rows = _positive_int(raw["n_rows"], "data.dekm.n_rows")
-    if n_rows < MIN_FFS_ROWS:
-        msg = f"Study config data.dekm.n_rows must be at least {MIN_FFS_ROWS}."
+    rows_raw = raw["n_rows"]
+    sized = (*datasets, *image_datasets)
+    if not isinstance(rows_raw, dict) or set(rows_raw) != set(sized):
+        msg = f"Study config data.dekm.n_rows must have one entry per {list(sized)}."
         raise ValueError(msg)
+    n_rows = {}
+    for name in sized:
+        count = _positive_int(rows_raw[name], f"data.dekm.n_rows.{name}")
+        if count < MIN_FFS_ROWS:
+            msg = (
+                f"Study config data.dekm.n_rows.{name} must be at least {MIN_FFS_ROWS}."
+            )
+            raise ValueError(msg)
+        n_rows[dekm_study_name(name)] = count
     applications = raw["applications"]
     if (
         not isinstance(applications, list)
@@ -225,6 +259,7 @@ def _dekm_spec(payload: object) -> DekmSpec:
     return DekmSpec(
         bundle_dir=str(raw["bundle_dir"]),
         datasets=datasets,
+        image_datasets=image_datasets,
         embedding_seed_offset=offset,
         n_rows=n_rows,
         applications=tuple(applications),
@@ -285,8 +320,8 @@ def load_study_config(path: Path = DEFAULT_STUDY_CONFIG_PATH) -> StudyConfig:
     if min_improvement < 0:
         msg = "Study config ffs.min_improvement must be non-negative."
         raise ValueError(msg)
-    ffs_max_rows = _positive_int(ffs["max_rows"], "ffs.max_rows")
-    if ffs_max_rows < MIN_FFS_ROWS:
+    ffs_max_rows = _optional_positive_int(ffs["max_rows"], "ffs.max_rows")
+    if ffs_max_rows is not None and ffs_max_rows < MIN_FFS_ROWS:
         msg = f"Study config ffs.max_rows must be at least {MIN_FFS_ROWS}."
         raise ValueError(msg)
 
@@ -381,11 +416,17 @@ def load_study_config(path: Path = DEFAULT_STUDY_CONFIG_PATH) -> StudyConfig:
         fpmax_strategies=strategies,
         fpmax_n_bins=n_bins,
         fpmax_min_supports=min_supports,
-        max_itemsets=_positive_int(fpmax["max_itemsets"], "fpmax.max_itemsets"),
+        max_itemsets=(
+            None
+            if fpmax["max_itemsets"] is None
+            else _positive_int(fpmax["max_itemsets"], "fpmax.max_itemsets")
+        ),
         ffs_min_improvement=min_improvement,
         ffs_max_rows=ffs_max_rows,
-        ffs_max_candidates=_positive_int(ffs["max_candidates"], "ffs.max_candidates"),
-        ffs_max_steps=_positive_int(ffs["max_steps"], "ffs.max_steps"),
+        ffs_max_candidates=_optional_positive_int(
+            ffs["max_candidates"], "ffs.max_candidates"
+        ),
+        ffs_max_steps=_optional_positive_int(ffs["max_steps"], "ffs.max_steps"),
         ffs_restarts=ffs_restarts,
         kprototypes_init_methods=init_methods,
         intuitive=IntuitiveStudyParams(

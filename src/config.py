@@ -6,7 +6,7 @@ RANDOM_STATE = 42
 KPROTOTYPES_N_INIT = 10
 # Restarts of one K-Prototypes/K-Modes fit run on this many processes. kmodes draws
 # every restart's seed up front, so labels do not depend on this value.
-KPROTOTYPES_N_JOBS = 3
+KPROTOTYPES_N_JOBS = 5
 H_FUSED_COLUMNS = [f"fused_{index}" for index in range(1, 12)]
 
 SRC_DIR = Path(__file__).resolve().parent

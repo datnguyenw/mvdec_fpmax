@@ -64,3 +64,7 @@ Thumbs.db
 /.tmp_*
 # Third-party clone with its own git history
 external_repos/s5p-tools/
+
+# REUTERS feature matrix re-downloaded from the DEKM authors' Google Drive;
+# download_manifest.json keeps the file ID and SHA-256 to reproduce it.
+data/public/dekm_release/REUTERS/

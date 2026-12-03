@@ -79,7 +79,13 @@ def missing_inputs(study: StudyConfig, jobs: list[Job]) -> list[Path]:
     return sorted(path for path in paths if not path.exists())
 
 
-def job_command(config: Path, out_dir: Path, job: Job, ffs: bool = True) -> list[str]:
+def job_command(
+    config: Path,
+    out_dir: Path,
+    job: Job,
+    ffs: bool = True,
+    none_only: bool = False,
+) -> list[str]:
     """Command line that runs one job."""
 
     command = [
@@ -96,6 +102,8 @@ def job_command(config: Path, out_dir: Path, job: Job, ffs: bool = True) -> list
         "--seeds",
         str(job.seed),
     ]
+    if none_only:
+        return [*command, "--none-only"]
     return command if ffs else [*command, "--no-ffs"]
 
 
@@ -111,6 +119,7 @@ def run_jobs(
     out_dir: Path,
     workers: int,
     ffs: bool = True,
+    none_only: bool = False,
 ) -> list[Job]:
     """Run pending jobs with at most ``workers`` subprocesses; return failures."""
 
@@ -118,27 +127,43 @@ def run_jobs(
     log_dir.mkdir(parents=True, exist_ok=True)
     pending = [job for job in jobs if not job_is_done(out_dir, job)]
     print(f"{len(jobs)} jobs, {len(jobs) - len(pending)} done, {len(pending)} to run")
-    running: list[tuple[Job, subprocess.Popen, object]] = []
+    running: list[tuple[Job, subprocess.Popen, object, Path, int]] = []
     failed: list[Job] = []
     finished = 0
     while pending or running:
         while pending and len(running) < workers:
             job = pending.pop(0)
-            log = (log_dir / f"{job_output_path(out_dir, job).stem}.log").open("w")
+            log_path = log_dir / f"{job_output_path(out_dir, job).stem}.log"
+            log = log_path.open("w", encoding="utf-8")
             process = subprocess.Popen(
-                job_command(config, out_dir, job, ffs),
+                job_command(config, out_dir, job, ffs, none_only),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 env=_worker_environment(),
                 cwd=PROJECT_DIR,
             )
-            running.append((job, process, log))
+            running.append((job, process, log, log_path, 0))
         time.sleep(2)
         still_running = []
-        for job, process, log in running:
+        for job, process, log, log_path, last_pos in running:
             code = process.poll()
+            try:
+                log.flush()
+                if log_path.exists():
+                    with log_path.open("r", encoding="utf-8", errors="replace") as reader:
+                        reader.seek(last_pos)
+                        new_content = reader.read()
+                        if new_content:
+                            last_pos = reader.tell()
+                            for line in new_content.splitlines():
+                                line = line.strip()
+                                if line:
+                                    print(f"[{job.dataset}:s{job.seed}] {line}", flush=True)
+            except Exception:
+                pass
+
             if code is None:
-                still_running.append((job, process, log))
+                still_running.append((job, process, log, log_path, last_pos))
                 continue
             log.close()
             finished += 1
@@ -161,6 +186,12 @@ def main() -> int:
         "--no-ffs",
         action="store_true",
         help="Skip the fpmax_ffs arm; use a separate --out-dir from FFS runs.",
+    )
+    parser.add_argument(
+        "--none-only",
+        action="store_true",
+        help="Fit only the none baseline; writes no completion marker, so a later "
+        "full run in the same --out-dir still runs the FP-Max arms.",
     )
     args = parser.parse_args()
 
@@ -191,7 +222,12 @@ def main() -> int:
             "from the Kaggle run or pass --datasets without the DEKM datasets."
         )
     failed = run_jobs(
-        jobs, args.config, args.out_dir, args.workers, ffs=not args.no_ffs
+        jobs,
+        args.config,
+        args.out_dir,
+        args.workers,
+        ffs=not args.no_ffs,
+        none_only=args.none_only,
     )
     print(f"done: {len(jobs)} jobs, {len(failed)} failed")
     for job in failed:

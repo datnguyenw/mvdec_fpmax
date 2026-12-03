@@ -402,3 +402,69 @@ def test_an_ffs_run_redoes_settings_saved_without_ffs(tmp_path):
     clean = _read(run_group(data, "kprototypes", STUDY, tmp_path / "clean"))
 
     pd.testing.assert_frame_equal(_comparable(resumed), _comparable(clean))
+
+
+def _identical_blocks(data):
+    block = next(b for b in build_grid_blocks(data, STUDY).values() if b.status == "ok")
+    return {
+        FpmaxSetting("uniform", 3, 0.6): block,
+        FpmaxSetting("uniform", 3, 0.4): block,
+        FpmaxSetting("quantile", 3, 0.6): block,
+    }
+
+
+def test_settings_with_the_same_itemsets_are_fitted_once(tmp_path, monkeypatch):
+    data = _data()
+    blocks = _identical_blocks(data)
+    monkeypatch.setattr(study_runner, "build_grid_blocks", lambda *_: blocks)
+    real_fit = study_runner.fit_arm
+    fits = []
+
+    def counting_fit(data, algorithm, columns, seed, study):
+        fits.append(columns is not None)
+        return real_fit(data, algorithm, columns, seed, study)
+
+    monkeypatch.setattr(study_runner, "fit_arm", counting_fit)
+
+    path = run_group(data, "kprototypes", STUDY, tmp_path)
+    frame = _read(path)
+
+    assert sum(fits) == len(STUDY.report_seeds)  # one fpmax fit per seed
+    fpmax = frame[frame["arm"] == "fpmax"]
+    assert len(fpmax) == 3 * len(STUDY.report_seeds)
+    assert fpmax["itemset_signature"].nunique() == 1
+    assert set(fpmax["strategy"]) == {"uniform", "quantile"}
+    assert set(fpmax["min_support"]) == {0.6, 0.4}
+    assert len(frame[frame["arm"] == "fpmax_ffs"]) == 3 * len(STUDY.report_seeds)
+    with np.load(tmp_path / "toy__kprototypes.labels.npz") as archive:
+        for strategy, support in (("uniform", 0.4), ("quantile", 0.6)):
+            for seed in STUDY.report_seeds:
+                np.testing.assert_array_equal(
+                    archive[f"fpmax__uniform-3-0.6__{seed}"],
+                    archive[f"fpmax__{strategy}-3-{support}__{seed}"],
+                )
+
+
+def test_a_failed_fit_is_not_reused_for_the_same_itemsets(tmp_path, monkeypatch):
+    data = _data()
+    blocks = _identical_blocks(data)
+    monkeypatch.setattr(study_runner, "build_grid_blocks", lambda *_: blocks)
+    real_fit = study_runner.fit_arm
+    calls = {"fpmax": 0}
+
+    def flaky_fit(data, algorithm, columns, seed, study):
+        if columns is not None:
+            calls["fpmax"] += 1
+            if calls["fpmax"] == 1:
+                fit = real_fit(data, algorithm, columns, seed, study)
+                return dataclasses.replace(
+                    fit, labels=None, status="error", error="boom"
+                )
+        return real_fit(data, algorithm, columns, seed, study)
+
+    monkeypatch.setattr(study_runner, "fit_arm", flaky_fit)
+
+    frame = _read(run_group(data, "kprototypes", STUDY, tmp_path, ffs=False))
+
+    assert calls["fpmax"] > len(STUDY.report_seeds)
+    assert (frame[frame["arm"] == "fpmax"]["status"] == "ok").sum() >= 2

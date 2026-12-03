@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import os
 
 import h5py
@@ -161,6 +162,31 @@ def get_xy(ds_name='REUTERS', dir_path=r'datasets/', log_print=True, shuffle_see
     if log_print:
         print(ds_name)
     return x, y
+
+
+def save_study_bundle(embedding, pixels, labels, ds_name, n_clusters, seed, out_path):
+    """Save one DEKM image run as an FP-Max study bundle holding every image.
+
+    The keys are those ``pipeline.study_data.load_dekm_study_bundle`` reads; the
+    flattened pixels are its cosine scoring space (tf-idf for the text datasets).
+    """
+
+    n = len(embedding)
+    if np.ndim(embedding) != 2 or len(pixels) != n or len(labels) != n:
+        raise ValueError('embedding, pixels and labels must have one row per image.')
+    flat = np.ascontiguousarray(pixels, dtype=np.float32).reshape(n, -1)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    np.savez_compressed(
+        out_path,
+        embedding=np.asarray(embedding, dtype=np.float32),
+        reference=flat,
+        labels=np.asarray(labels).astype(int),
+        row_index=np.arange(n),
+        dataset=np.array(ds_name),
+        n_clusters=np.array(int(n_clusters)),
+        source_sha256=np.array(hashlib.sha256(flat.tobytes()).hexdigest()),
+        embedding_seed=np.array(int(seed)),
+    )
 
 
 def log_csv(strToWrite, file_name):

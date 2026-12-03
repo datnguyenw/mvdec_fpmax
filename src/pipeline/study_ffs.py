@@ -36,17 +36,18 @@ def candidate_silhouette(
     data: StudyData,
     itemsets: pd.DataFrame,
     labels: np.ndarray,
-    max_rows: int,
+    max_rows: int | None,
 ) -> float:
     """Silhouette of ``labels`` under Gower on attributes plus ``itemsets``.
 
-    Rows above ``max_rows`` are subsampled with a fixed seed. Returns ``nan`` when
+    Rows above ``max_rows`` (``None``: all) are subsampled with a fixed seed. Returns
+    ``nan`` when
     the labelling has fewer than two clusters or a singleton cluster in the sample.
     """
 
     labels = np.asarray(labels)
     n_rows = len(labels)
-    if n_rows > max_rows:
+    if max_rows is not None and n_rows > max_rows:
         rng = np.random.default_rng(SUBSAMPLE_SEED)
         rows = np.sort(rng.choice(n_rows, size=max_rows, replace=False))
     else:
@@ -76,8 +77,9 @@ def forward_select_itemsets(
 
     A candidate is accepted only when it beats the current score by more than
     ``study.ffs_min_improvement``; failed or invalid fits never win. Cost caps: only
-    the first ``ffs_max_candidates`` itemsets (highest support) are considered, at most
-    ``ffs_max_steps`` are accepted, and candidate fits use ``ffs_restarts`` Intuitive
+    the first ``ffs_max_candidates`` itemsets (highest support) are considered and at
+    most ``ffs_max_steps`` are accepted (``None`` means no cap), and candidate fits use
+    ``ffs_restarts`` Intuitive
     restarts. A non-empty Intuitive selection is refit once with the full restart
     count; if that refit is invalid the last accepted labels are kept. With nothing
     accepted the result carries ``baseline_labels`` unchanged.
@@ -94,12 +96,12 @@ def forward_select_itemsets(
     baseline_valid = not np.isnan(current_score)
     current_labels = np.asarray(baseline_labels)
     selected: list[str] = []
-    remaining = list(itemsets.columns[: study.ffs_max_candidates])
+    remaining = list(itemsets.columns[: study.ffs_max_candidates])  # None: all
     n_evaluated = 0
 
     while (
         remaining
-        and len(selected) < study.ffs_max_steps
+        and (study.ffs_max_steps is None or len(selected) < study.ffs_max_steps)
         and not np.isnan(current_score)
     ):
         best_name: str | None = None

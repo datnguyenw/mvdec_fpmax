@@ -40,7 +40,22 @@ def test_dekm_dataset_loads_the_bundle_of_its_embedding_seed(monkeypatch):
 
     assert load_named_dataset("dekm_rcv1", study, 3) == "data"
     assert seen["path"].name == "dekm_rcv1__seed-45.npz"
-    assert seen["n_rows"] == 2000
+    assert seen["n_rows"] == 10000
+
+
+def test_dekm_20news_expects_every_row_of_the_dataset(monkeypatch):
+    study = load_study_config(DEFAULT_STUDY_CONFIG_PATH)
+    seen = {}
+
+    def fake_load(path, n_rows=None):
+        seen["n_rows"] = n_rows
+        return "data"
+
+    monkeypatch.setattr(run_fpmax_study, "load_dekm_study_bundle", fake_load)
+
+    load_named_dataset("dekm_20news", study, 0)
+
+    assert seen["n_rows"] == 18846
 
 
 def test_tfidf_flag_runs_kmeans_on_the_tfidf_rows(monkeypatch, tmp_path):
@@ -50,7 +65,9 @@ def test_tfidf_flag_runs_kmeans_on_the_tfidf_rows(monkeypatch, tmp_path):
         run_fpmax_study, "tfidf_backbone", lambda data: f"tfidf of {data}"
     )
 
-    def fake_run_group(data, algorithm, study, out_dir, stem_suffix="", ffs=True):
+    def fake_run_group(
+        data, algorithm, study, out_dir, stem_suffix="", ffs=True, none_only=False
+    ):
         seen.update(data=data, algorithm=algorithm)
         return tmp_path
 
@@ -80,7 +97,9 @@ def test_no_ffs_flag_turns_ffs_off(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(run_fpmax_study, "load_named_dataset", lambda *a: "rows")
 
-    def fake_run_group(data, algorithm, study, out_dir, stem_suffix="", ffs=True):
+    def fake_run_group(
+        data, algorithm, study, out_dir, stem_suffix="", ffs=True, none_only=False
+    ):
         seen["ffs"] = ffs
         return tmp_path
 

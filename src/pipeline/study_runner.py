@@ -381,6 +381,51 @@ def _run_setting(
         saved_labels[f"fpmax_ffs__{key}__{seed}"] = ffs.labels
 
 
+def _reuse_identical_setting(
+    setting: FpmaxSetting,
+    signature: str,
+    rows: list[dict],
+    saved_labels: dict[str, np.ndarray],
+) -> bool:
+    """Copy the rows of an earlier setting that mined the same itemsets.
+
+    The same itemset columns give the same fits, so a setting whose
+    ``itemset_signature`` was already fitted (in this run or a resumed one) is not
+    fitted again: its fpmax and fpmax_ffs rows and labels are copied under its own
+    strategy, bins and support. A source with a failed fit is not reused, so the
+    failure is retried. Returns whether the rows were copied.
+    """
+
+    source = next(
+        (
+            _row_setting(row)
+            for row in rows
+            if row["arm"] == "fpmax"
+            and row.get("itemset_signature") == signature
+            and _row_setting(row) not in (None, setting)
+        ),
+        None,
+    )
+    if source is None:
+        return False
+    source_rows = [
+        row for row in rows if row["arm"] != "none" and _row_setting(row) == source
+    ]
+    if any(row["status"] == "error" for row in source_rows):
+        return False
+    for row in source_rows:
+        copy = {
+            **row,
+            "strategy": setting.strategy,
+            "n_bins": setting.n_bins,
+            "min_support": setting.min_support,
+        }
+        rows.append(copy)
+        if _has_labels(row):
+            saved_labels[_label_key(copy)] = saved_labels[_label_key(row)]
+    return True
+
+
 def run_group(
     data: StudyData,
     algorithm: str,
@@ -388,8 +433,13 @@ def run_group(
     out_dir: Path,
     stem_suffix: str = "",
     ffs: bool = True,
+    none_only: bool = False,
 ) -> Path:
     """Run every arm on every report seed and write the CSV plus a labels archive.
+
+    With ``none_only`` just the ``none`` baseline is fitted and no completion marker
+    is written, so a later full run in the same directory still mines and fits the
+    grid (it reuses the saved baseline).
 
     ``stem_suffix`` distinguishes the files of seed shards of one (dataset, algorithm).
     The seedless status rows of settings without itemsets repeat in every shard; the
@@ -443,7 +493,7 @@ def run_group(
         _write_outputs(rows, saved_labels, out_dir, stem)
         _log(f"Baseline (no itemsets) done: {[r['status'] for r in rows]}")
 
-    if algorithm != "kmeans":
+    if algorithm != "kmeans" and not none_only:
         started = perf_counter()
         blocks = build_grid_blocks(data, study)
         n_ok = sum(block.status == "ok" for block in blocks.values())
@@ -470,6 +520,12 @@ def run_group(
                 )
                 continue
             started = perf_counter()
+            if _reuse_identical_setting(
+                setting, itemset_signature(block), rows, saved_labels
+            ):
+                _write_outputs(rows, saved_labels, out_dir, stem)
+                _log(f"{progress}: same itemsets as an earlier setting, reused")
+                continue
             _run_setting(
                 data,
                 algorithm,
@@ -483,8 +539,28 @@ def run_group(
                 ffs,
             )
             _write_outputs(rows, saved_labels, out_dir, stem)
+            last_fpmax = next(
+                (
+                    r
+                    for r in reversed(rows)
+                    if r.get("arm") == "fpmax" and r.get("status") == "ok"
+                ),
+                None,
+            )
+            metric_parts = []
+            if last_fpmax is not None:
+                acc = last_fpmax.get("acc")
+                nmi = last_fpmax.get("nmi")
+                sil = last_fpmax.get("ref_silhouette")
+                if acc is not None and not np.isnan(acc):
+                    metric_parts.append(f"ACC={acc:.4f}")
+                if nmi is not None and not np.isnan(nmi):
+                    metric_parts.append(f"NMI={nmi:.4f}")
+                if sil is not None and not np.isnan(sil):
+                    metric_parts.append(f"Sil={sil:.4f}")
+            metric_str = f" [{', '.join(metric_parts)}]" if metric_parts else ""
             _log(
-                f"{progress}: ok, {block.n_itemsets} itemsets, "
+                f"{progress}: ok, {block.n_itemsets} itemsets{metric_str}, "
                 f"{perf_counter() - started:.0f}s"
             )
 
@@ -495,6 +571,7 @@ def run_group(
         msg = f"All {algorithm} fits on {data.name} failed: {none_rows[0]['error']}"
         raise RuntimeError(msg)
     # The CSV is rewritten after every stage, so only this marker proves completion.
-    done_marker_path(csv_path).write_text("done", encoding="utf-8")
+    if not none_only:
+        done_marker_path(csv_path).write_text("done", encoding="utf-8")
     _log(f"Done {stem}")
     return csv_path

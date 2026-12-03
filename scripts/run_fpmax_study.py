@@ -46,7 +46,7 @@ def load_named_dataset(
         )
         if name in study.dekm.application_study_names:
             return load_application_dekm_bundle(path)
-        return load_dekm_study_bundle(path, n_rows=study.dekm.n_rows)
+        return load_dekm_study_bundle(path, n_rows=study.dekm.n_rows[name])
     if name in study.uci_datasets:
         return load_uci_study_data(name, PROJECT_DIR / study.uci_data_dir)
     if name in study.applications:
@@ -102,6 +102,11 @@ def main() -> None:
         action="store_true",
         help="Skip the fpmax_ffs arm (forward feature selection); fpmax only.",
     )
+    parser.add_argument(
+        "--none-only",
+        action="store_true",
+        help="Fit only the none baseline (no itemset mining or FP-Max arms).",
+    )
     args = parser.parse_args()
     if args.tfidf and args.algorithm != "kmeans":
         parser.error("--tfidf is the K-Means baseline; use --algorithm kmeans.")
@@ -129,6 +134,7 @@ def main() -> None:
         args.out_dir,
         stem_suffix=suffix,
         ffs=not args.no_ffs,
+        none_only=args.none_only,
     )
     print(path)
 

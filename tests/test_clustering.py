@@ -141,6 +141,32 @@ def test_init_that_cannot_initialize_is_skipped(monkeypatch):
     assert result.init == "cao"
 
 
+def test_failed_restart_does_not_discard_the_working_ones(monkeypatch):
+    continuous, binary = _two_blobs()
+    good = np.repeat([0, 1], 20)
+
+    class OneBadRestart(_FakeKPrototypes):
+        def __init__(self, init, n_init=1, random_state=0, **_kwargs):
+            super().__init__(init)
+            self.n_init = n_init
+            self.random_state = random_state
+
+        def fit_predict(self, _matrix, categorical):
+            # the 10-restart call dies as a whole; single restarts 0 and 3 survive
+            if self.n_init > 1 or self.random_state % 10 not in (0, 3):
+                msg = "Clustering algorithm could not initialize."
+                raise ValueError(msg)
+            self.cost_ = 7.0 + self.random_state % 10
+            return good
+
+    monkeypatch.setattr(clustering, "KPrototypes", OneBadRestart)
+
+    result = clustering.run_kprototypes(continuous, binary, 2, verbose=False)
+
+    assert result.cost == 7.0
+    assert clustering.is_valid_partition(result.labels, 2)
+
+
 def test_unrelated_value_error_is_not_swallowed(monkeypatch):
     continuous, binary = _two_blobs()
 

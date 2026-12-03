@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import gower
 import numpy as np
 import pandas as pd
+from scipy.sparse.linalg import eigsh
 from sklearn.metrics import (
     adjusted_rand_score,
     calinski_harabasz_score,
@@ -22,7 +23,6 @@ from sklearn.metrics.pairwise import cosine_distances, euclidean_distances
 from pipeline.clustering import is_valid_partition
 
 REFERENCE_METRICS = ("gower", "cosine", "euclidean")
-DEFAULT_MAX_ROWS = 3000
 EMBEDDING_DIMENSIONS = 10
 
 
@@ -48,11 +48,14 @@ class InternalScores:
 def _classical_mds(distance: np.ndarray, n_components: int) -> np.ndarray:
     """Embed a distance matrix with classical (Torgerson) multidimensional scaling."""
 
-    n = distance.shape[0]
-    centering = np.eye(n) - np.ones((n, n)) / n
-    gram = -0.5 * centering @ (distance**2) @ centering
-    values, vectors = np.linalg.eigh(gram)
-    order = np.argsort(values)[::-1][:n_components]
+    # Double centering by row and column means (no n x n centering matrices) and
+    # only the top eigenpairs, so a few thousand rows or more stay cheap in memory.
+    gram = np.square(distance)
+    gram -= gram.mean(axis=0, keepdims=True)
+    gram -= gram.mean(axis=1, keepdims=True)
+    gram *= -0.5
+    values, vectors = eigsh(gram, k=n_components, which="LA")
+    order = np.argsort(values)[::-1]
     top_values = np.clip(values[order], 0.0, None)
     return vectors[:, order] * np.sqrt(top_values)
 
@@ -70,11 +73,11 @@ def gower_distance_matrix(df: pd.DataFrame) -> np.ndarray:
 
 def build_reference_distance(
     df: pd.DataFrame,
-    max_rows: int = DEFAULT_MAX_ROWS,
+    max_rows: int | None = None,
     random_state: int = 0,
     metric: str = "gower",
 ) -> ReferenceSpace:
-    """Build the reference space, subsampling rows above ``max_rows``.
+    """Build the reference space, subsampling rows above ``max_rows`` (default: all).
 
     ``metric="gower"`` handles mixed columns; ``"cosine"`` needs a numeric frame
     (tf-idf rows) and ignores row scale; ``"euclidean"`` is the K-Means distance
@@ -85,7 +88,7 @@ def build_reference_distance(
         msg = f"metric must be one of {REFERENCE_METRICS}, got {metric!r}."
         raise ValueError(msg)
     n_rows = len(df)
-    if n_rows > max_rows:
+    if max_rows is not None and n_rows > max_rows:
         rng = np.random.default_rng(random_state)
         row_index = np.sort(rng.choice(n_rows, size=max_rows, replace=False))
     else:

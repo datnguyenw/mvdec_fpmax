@@ -1,0 +1,20 @@
+{
+  "datasets": {
+    "REUTERS": {
+      "10k_feature.npy": {
+        "bytes": 160000080,
+        "google_drive_file_id": "1SYqb-FLU4XO67RT29Z3-7fC3uXfCXpYp",
+        "retrieval": "google_drive",
+        "sha256": "18bb52f3f08dc5812ea0958eef6173f5a6edb0f790304a7d3d6bd73e49fa9196"
+      },
+      "10k_target.npy": {
+        "bytes": 80080,
+        "google_drive_file_id": "1aliYFqBjJyYcMhx8myka5QO9f0OFr8nR",
+        "retrieval": "google_drive",
+        "sha256": "008219aeea832be545ea8cc4ead9f5150a7ba232c519a4f84e000e1a303b0957"
+      }
+    }
+  },
+  "source": "DEKM 2021 official Google Drive folder",
+  "source_folder_id": "1raiYP1joy8gtsHXYcW5EuNtECSPRu37v"
+}

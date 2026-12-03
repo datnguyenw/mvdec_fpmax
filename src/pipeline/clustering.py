@@ -1,6 +1,7 @@
 """K-Prototypes clustering and mixed-type validation metrics."""
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Literal
@@ -328,6 +329,38 @@ class KPrototypesFit:
     backend: str
 
 
+def _best_valid_restart(
+    build_model: Callable[..., KModes | KPrototypes],
+    matrix: np.ndarray,
+    fit_kwargs: dict[str, object],
+    n_clusters: int,
+    random_state: int,
+) -> tuple[np.ndarray, float] | None:
+    """Cheapest valid single restart, skipping restarts that cannot initialize.
+
+    One failed initialization makes kmodes abandon every restart of a fit. Retrying
+    the restarts one at a time, with consecutive seeds, keeps the ones that work.
+    """
+
+    best: tuple[np.ndarray, float] | None = None
+    for restart in range(KPROTOTYPES_N_INIT):
+        single = build_model(
+            n_init=1, random_state=random_state + restart, n_jobs=1
+        )
+        try:
+            labels = single.fit_predict(matrix, **fit_kwargs)
+        except ValueError as error:
+            if "could not initialize" not in str(error):
+                raise
+            continue
+        cost = float(single.cost_)
+        if is_valid_partition(labels, n_clusters) and (
+            best is None or cost < best[1]
+        ):
+            best = (labels, cost)
+    return best
+
+
 def fit_kprototypes_by_cost(
     combined_df: pd.DataFrame,
     categorical_idx: list[int],
@@ -366,38 +399,56 @@ def fit_kprototypes_by_cost(
             cost = float(model.inertia_)
         else:
             if backend == "kmodes":
-                model = KModes(
-                    n_clusters=n_clusters,
-                    # KModes special-cases the capitalised spelling of the init.
-                    init=init.capitalize(),
-                    n_init=KPROTOTYPES_N_INIT,
-                    random_state=random_state,
-                    verbose=0,
-                    n_jobs=KPROTOTYPES_N_JOBS,
-                )
+                model_class = KModes
+                # KModes special-cases the capitalised spelling of the init.
+                model_init = init.capitalize()
                 fit_kwargs: dict[str, object] = {}
             else:
-                model = KPrototypes(
-                    n_clusters=n_clusters,
-                    init=init,
-                    n_init=KPROTOTYPES_N_INIT,
-                    random_state=random_state,
-                    verbose=0,
-                    n_jobs=KPROTOTYPES_N_JOBS,
-                )
+                model_class = KPrototypes
+                model_init = init
                 fit_kwargs = {"categorical": categorical_idx}
+            settings = {
+                "n_clusters": n_clusters,
+                "init": model_init,
+                "n_init": KPROTOTYPES_N_INIT,
+                "random_state": random_state,
+                "verbose": 0,
+                "n_jobs": KPROTOTYPES_N_JOBS,
+            }
+
+            def build_model(
+                model_class=model_class, settings=settings, **overrides
+            ) -> KModes | KPrototypes:
+                return model_class(**{**settings, **overrides})
+
+            model = build_model()
             try:
                 labels = model.fit_predict(combined_df.to_numpy(), **fit_kwargs)
+                cost = float(model.cost_)
             except ValueError as error:
                 if "could not initialize" not in str(error):
                     raise
                 logger.warning(
-                    "{} init={} could not initialize; trying the next.",
+                    "{} init={} could not initialize; retrying its restarts "
+                    "one by one.",
                     backend,
                     init,
                 )
-                continue
-            cost = float(model.cost_)
+                fallback = _best_valid_restart(
+                    build_model,
+                    combined_df.to_numpy(),
+                    fit_kwargs,
+                    n_clusters,
+                    random_state,
+                )
+                if fallback is None:
+                    logger.warning(
+                        "{} init={} has no valid restart; trying the next.",
+                        backend,
+                        init,
+                    )
+                    continue
+                labels, cost = fallback
         fit_seconds = perf_counter() - fit_start
 
         valid = is_valid_partition(labels, n_clusters)

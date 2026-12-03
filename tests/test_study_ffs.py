@@ -215,6 +215,22 @@ def test_ffs_stops_after_max_steps(monkeypatch):
     assert len(result.selected) == 2
 
 
+def test_ffs_without_caps_tries_every_column_until_no_gain(monkeypatch):
+    import dataclasses
+
+    study = dataclasses.replace(
+        STUDY, ffs_max_candidates=None, ffs_max_steps=None, ffs_min_improvement=0.0
+    )
+    calls = _recording_script(monkeypatch, {"a": 0.51, "b": 0.52, "c": 0.53})
+
+    result = forward_select_itemsets(
+        _data(), "kprototypes", _itemsets(), 0, study, baseline_labels=OTHER
+    )
+
+    assert {name for columns, _ in calls for name in columns} == {"a", "b", "c"}
+    assert len(result.selected) == 3
+
+
 def test_ffs_candidates_use_reduced_restarts_and_final_refit_uses_full(monkeypatch):
     import dataclasses
 

@@ -7,8 +7,10 @@ from tensorflow.keras.models import Model
 from utils import get_ACC_NMI
 from utils import get_xy
 from utils import log_csv
+from utils import save_study_bundle
 import time
 import argparse
+from pathlib import Path
 
 
 def set_random_seed(seed):
@@ -160,7 +162,7 @@ def train(x, y, random_seed=None):
         optimizer.apply_gradients(zip(grads, model.trainable_variables))
 
         index = index + 1 if (index + 1) * batch_size <= x.shape[0] else 0
-    return acc, nmi
+    return acc, nmi, H
 
 
 if __name__ == '__main__':
@@ -172,7 +174,15 @@ if __name__ == '__main__':
     parser.add_argument('ds_name', default='MNIST')
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--seed', type=int, default=None)
+    parser.add_argument(
+        '--export-dir',
+        default=None,
+        help='Save each run as a study bundle <dir>/dekm_<dataset>__seed-<seed>.npz '
+             '(needs --seed).',
+    )
     args = parser.parse_args()
+    if args.export_dir is not None and args.seed is None:
+        raise ValueError('--export-dir needs --seed')
     if args.runs < 1:
         raise ValueError('--runs must be at least 1')
     if args.ds_name is None or not args.ds_name in ['MNIST', 'FRGC', 'COIL20', 'USPS']:
@@ -206,8 +216,13 @@ if __name__ == '__main__':
             8000, seed=run_seed
         ).batch(pretrain_batch_size)
         train_base(ds_xx)
-        acc, nmi = train(x, y, random_seed=run_seed)
+        acc, nmi, embedding = train(x, y, random_seed=run_seed)
         run_metrics.append((acc, nmi))
+        if args.export_dir is not None:
+            save_study_bundle(
+                embedding, x, y, ds_name, n_clusters, run_seed,
+                Path(args.export_dir) / f'dekm_{ds_name.lower()}__seed-{run_seed}.npz',
+            )
         run_str = (
             f'run {run_index + 1}/{args.runs}; seed:{run_seed}; '
             f'acc:{acc}; nmi:{nmi}; time:{time.time() - time_start:.3f}'
