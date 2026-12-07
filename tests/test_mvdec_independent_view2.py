@@ -624,6 +624,60 @@ def test_independent_view2_seed_sweep_keeps_seed42_view1(monkeypatch):
         mvdec.validate_imported_view1_run_gate(base, "REUTERS", 57, 1)
 
 
+def test_figure2_head_view2_sweep_only_changes_the_view2_head(monkeypatch):
+    _, mvdec = _load_mvdec(monkeypatch)
+    figure2 = mvdec.INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL
+    sweep = mvdec.INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL
+
+    assert figure2.view2_architecture_id == (
+        mvdec.VIEW2_DIRECT_JOINT_HEAD_ARCHITECTURE_ID
+    )
+    assert figure2.protocol_id in mvdec.PUBLIC_PROTOCOLS
+    assert figure2.protocol_id in mvdec.PROTOCOL_IDS
+    assert figure2.protocol_id in mvdec.INDEPENDENT_DEKM_VIEW2_PROTOCOL_IDS
+    for field in (
+        "view1_refinement_policy",
+        "refinement_representation",
+        "refinement_objective",
+        "greedy_eigen_direction",
+        "greedy_target_mode",
+        "fusion_contract",
+        "refinement_batch_size_policy",
+        "reconstruction_weight",
+    ):
+        assert getattr(figure2, field) == getattr(sweep, field)
+    assert mvdec.protocol_method_name(figure2) != mvdec.protocol_method_name(sweep)
+    mvdec.validate_imported_view1_run_gate(figure2, "REUTERS", 57, 1)
+    with pytest.raises(ValueError):
+        mvdec.validate_imported_view1_run_gate(figure2, "RCV1", 57, 1)
+
+
+def test_figure2_head_view2_refinement_trains_every_view2_variable(monkeypatch):
+    tensorflow, mvdec = _load_mvdec(monkeypatch)
+    monkeypatch.setattr(mvdec, "input_shape", 3)
+    monkeypatch.setattr(mvdec, "hidden_units", 2)
+    monkeypatch.setattr(mvdec, "view1_filters", [4, 4, 6])
+    monkeypatch.setattr(mvdec, "view2_base_units", 4)
+    protocol = mvdec.INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL
+    model1 = mvdec.model_view1(load_weights=False)
+    model2 = mvdec.model_view2(
+        load_weights=False,
+        architecture_id=protocol.view2_architecture_id,
+    )
+    variables = mvdec.refinement_trainable_variables(model1, model2, protocol)
+
+    assert {id(variable) for variable in variables} == {
+        id(variable) for variable in model2.trainable_variables
+    }
+    x = tensorflow.constant(np.random.default_rng(0).normal(size=(5, 3)), "float32")
+    with tensorflow.GradientTape() as tape:
+        latent = mvdec.latent_embedding(model2(x))
+        loss = tensorflow.reduce_mean(
+            mvdec.independent_dekm_greedy_loss(tensorflow.zeros_like(latent), latent)
+        )
+    mvdec.validate_refinement_gradients(tape.gradient(loss, variables), variables)
+
+
 def test_scratch_l2_concat_and_paper_rms_protocols_change_one_field(monkeypatch):
     _, mvdec = _load_mvdec(monkeypatch)
     scratch = mvdec.MIN_REFINEMENT_SCRATCH_PROTOCOL

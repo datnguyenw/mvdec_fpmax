@@ -77,6 +77,7 @@ from pipeline.mvdec_contract import (
     MIN_REFINEMENT_TRAINING_STEPS,
     MVDEC_TABLE1_SAMPLE_COUNTS,
     SEED42_CHECKPOINT_SEED_SWEEP_PROTOCOL_IDS,
+    INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID,
     INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID,
     INDEPENDENT_DEKM_VIEW2_PROTOCOL_IDS,
     INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID,
@@ -222,6 +223,7 @@ PROTOCOL_IDS = (
     MIN_REFINEMENT_EVEN_COLUMNS_PROTOCOL_ID,
     INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID,
     INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID,
+    INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID,
     CALIBRATED_INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID,
     PAPER_INFORMED_FULL_BATCH_PROTOCOL_ID,
     *ALIGNED_BALANCED_PROTOCOL_IDS,
@@ -1580,6 +1582,33 @@ INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL = replace(
 )
 
 
+INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL = replace(
+    INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL,
+    protocol_id=INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID,
+    architecture_source=(
+        "MvDEC 2025 Figure 2 dense U-Net ending in one Dense(10 + d) layer whose "
+        "first 10 units are the latent, refined as a standalone DEKM"
+    ),
+    view2_architecture_id=VIEW2_DIRECT_JOINT_HEAD_ARCHITECTURE_ID,
+    decision_provenance=(
+        *INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL.decision_provenance,
+        (
+            "view2_figure2_head",
+            "paper_explicit",
+            "Figure 2 is a Keras model plot: View2 ends in a single linear "
+            "Dense(23) for the 13-feature example, the same 10 + d output "
+            "layout as the DEKM release model.",
+        ),
+        (
+            "single_view_row",
+            "paper_table_inference",
+            "Table 5 lists DEKM and the proposed single-view method as "
+            "separate columns, so the single view is the U-Net trained alone.",
+        ),
+    ),
+)
+
+
 PAPER_INFORMED_FULL_BATCH_PROTOCOL = replace(
     PAPER_RESOLVED_FULL_BATCH_PROTOCOL,
     protocol_id=PAPER_INFORMED_FULL_BATCH_PROTOCOL_ID,
@@ -1784,6 +1813,9 @@ PUBLIC_PROTOCOLS = {
     INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID: INDEPENDENT_DEKM_VIEW2_PROTOCOL,
     INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID: (
         INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL
+    ),
+    INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID: (
+        INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL
     ),
     CALIBRATED_INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID: (
         CALIBRATED_INDEPENDENT_DEKM_VIEW2_PROTOCOL
@@ -2137,11 +2169,17 @@ def configure_view1_refinement(model1, protocol: MvdecProtocol) -> None:
 
 
 def view2_representation_trainable_variables(model2):
-    """Exclude the reconstruction-only head from standalone View2 refinement."""
+    """Exclude the reconstruction-only head from standalone View2 refinement.
 
-    reconstruction_layer = model2.get_layer("view2_reconstruction")
+    The Figure 2 joint head has no such layer: its single Dense produces the
+    latent and the reconstruction together, so every variable is on the path.
+    """
+
     reconstruction_variable_ids = {
-        id(variable) for variable in reconstruction_layer.trainable_variables
+        id(variable)
+        for layer in model2.layers
+        if layer.name == "view2_reconstruction"
+        for variable in layer.trainable_variables
     }
     variables = [
         variable
@@ -2504,6 +2542,14 @@ def protocol_method_name(protocol: MvdecProtocol) -> str:
         return "MvDEC-2025-independent-DEKM-View2-release-L2-diagnostic"
     if protocol.protocol_id == INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID:
         return "MvDEC-2025-independent-DEKM-View2-seed-sweep-release-L2-diagnostic"
+    if (
+        protocol.protocol_id
+        == INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID
+    ):
+        return (
+            "MvDEC-2025-independent-DEKM-Figure2-head-View2-seed-sweep-"
+            "release-L2-diagnostic"
+        )
     if protocol.protocol_id == CALIBRATED_INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID:
         return "MvDEC-2025-centered-RMS-calibrated-independent-View2-diagnostic"
     if protocol.protocol_id == PAPER_INFORMED_FULL_BATCH_PROTOCOL_ID:

@@ -239,10 +239,17 @@ INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID = (
     "mvdec_2025_frozen_dekm_f_s42_view1_independent_dekm_view2_seed_sweep_"
     "release_l2_v1"
 )
+# Standalone View2 with the literal Figure 2 head: one Dense(10 + d) layer whose
+# first 10 units are the latent, as in the DEKM release output layout.
+INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID = (
+    "mvdec_2025_frozen_dekm_f_s42_view1_independent_dekm_figure2_head_view2_"
+    "seed_sweep_release_l2_v1"
+)
 INDEPENDENT_DEKM_VIEW2_PROTOCOL_IDS = frozenset(
     {
         INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID,
         INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID,
+        INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID,
         CALIBRATED_INDEPENDENT_DEKM_VIEW2_PROTOCOL_ID,
     }
 )
@@ -267,6 +274,7 @@ FROZEN_VIEW1_PROTOCOL_IDS = frozenset(
 SEED42_CHECKPOINT_SEED_SWEEP_PROTOCOL_IDS = frozenset(
     {
         INDEPENDENT_DEKM_VIEW2_SEED_SWEEP_PROTOCOL_ID,
+        INDEPENDENT_DEKM_FIGURE2_HEAD_VIEW2_SEED_SWEEP_PROTOCOL_ID,
         MIN_REFINEMENT_FROZEN_VIEW1_L2_CONCAT_PROTOCOL_ID,
         MIN_REFINEMENT_FROZEN_VIEW1_L4_ONLY_PROTOCOL_ID,
         MIN_REFINEMENT_FROZEN_VIEW1_LOSS_TENTH_PROTOCOL_ID,
