@@ -219,3 +219,97 @@ def test_fit_kprototypes_by_cost_matches_run_kprototypes():
     assert np.array_equal(fit.labels, result.labels)
     assert fit.init == result.init
     assert fit.backend == "kprototypes"
+
+
+def test_start_from_data_rows_rescues_an_init_that_never_works(monkeypatch):
+    continuous, binary = _two_blobs()
+    good = np.repeat([0, 1], 20)
+    starts = []
+
+    class NeedsRowStart(_FakeKPrototypes):
+        def fit_predict(self, _matrix, categorical):
+            if isinstance(self.init, str):
+                msg = "Clustering algorithm could not initialize."
+                raise ValueError(msg)
+            starts.append(self.init)
+            self.cost_ = 4.0
+            return good
+
+    monkeypatch.setattr(clustering, "KPrototypes", NeedsRowStart)
+
+    result = clustering.run_kprototypes(continuous, binary, 2, verbose=False)
+
+    assert clustering.is_valid_partition(result.labels, 2)
+    assert result.init == clustering.DATA_ROW_INIT
+    rows = continuous.to_numpy()
+    assert all(
+        any(np.allclose(centre, row) for row in rows) for centre in starts[0][0]
+    )
+
+
+def test_constant_categorical_column_clusters_many_blobs(monkeypatch):
+    monkeypatch.setattr(clustering, "KPROTOTYPES_N_INIT", 2)
+    n_clusters, per_blob = 12, 5
+    rng = np.random.default_rng(0)
+    truth = np.repeat(np.arange(n_clusters), per_blob)
+    centres = rng.normal(0.0, 5.0, size=(n_clusters, 10))
+    frame = pd.DataFrame(
+        centres[truth] + rng.normal(0.0, 0.05, size=(len(truth), 10)),
+        columns=[f"emb_{i}" for i in range(10)],
+    )
+    frame["_constant"] = "0"
+
+    fit = clustering.fit_kprototypes_by_cost(
+        frame, [10], list(frame.columns[:10]), n_clusters, ("huang", "cao"), 0
+    )
+
+    assert clustering.is_valid_partition(fit.labels, n_clusters)
+    assert len(set(zip(truth, fit.labels, strict=True))) == n_clusters
+
+
+def _row_start_fits(monkeypatch, random_state):
+    """Fit with row starts through a recording fake; return what each restart got."""
+
+    monkeypatch.setattr(clustering, "KPROTOTYPES_N_JOBS", 1)
+    continuous, binary = _two_blobs()
+    combined, categorical_idx, _ = clustering.make_mixed_features(continuous, binary)
+    good = np.repeat([0, 1], 20)
+    seen = []
+
+    class Recording(_FakeKPrototypes):
+        def __init__(self, init, random_state=None, **_kwargs):
+            super().__init__(init)
+            self.random_state = random_state
+
+        def fit_predict(self, _matrix, categorical):
+            seen.append((self.init, self.random_state))
+            self.cost_ = 1.0
+            return good
+
+    monkeypatch.setattr(clustering, "KPrototypes", Recording)
+    fit = clustering.fit_kprototypes_by_cost(
+        combined,
+        categorical_idx,
+        list(continuous.columns),
+        2,
+        clustering.DEFAULT_INIT_METHODS,
+        random_state=random_state,
+        row_starts=True,
+    )
+    return fit, seen
+
+
+def test_row_starts_replace_the_kmodes_inits(monkeypatch):
+    fit, seen = _row_start_fits(monkeypatch, 0)
+
+    assert fit.init == clustering.DATA_ROW_INIT
+    assert clustering.is_valid_partition(fit.labels, 2)
+    assert len(seen) == clustering.KPROTOTYPES_N_INIT
+    assert all(not isinstance(init, str) for init, _ in seen)
+
+
+def test_row_starts_do_not_share_restarts_between_report_seeds(monkeypatch):
+    _, first = _row_start_fits(monkeypatch, 0)
+    _, second = _row_start_fits(monkeypatch, 1)
+
+    assert not {state for _, state in first} & {state for _, state in second}

@@ -11,14 +11,17 @@ import numpy as np
 import pandas as pd
 from kmodes.kmodes import KModes
 from kmodes.kprototypes import KPrototypes
+from kmodes.util import encode_features
+from joblib import Parallel, delayed
 from loguru import logger
-from sklearn.cluster import KMeans
+from sklearn.cluster import KMeans, kmeans_plusplus
 from sklearn.metrics import silhouette_samples, silhouette_score
 
 from config import KPROTOTYPES_N_INIT, KPROTOTYPES_N_JOBS, RANDOM_STATE
 from intuitive_kprototypes import IntuitiveKPrototypes, NonMembershipStrategy
 
 DEFAULT_INIT_METHODS = ("huang", "cao")
+DATA_ROW_INIT = "data_rows"
 MIXED_DISTANCE_CONTRACT = "gower_numeric_asymmetric_binary_v1"
 SYMMETRIC_DISTANCE_CONTRACT = "gower_numeric_symmetric_binary_v1"
 INTUITIVE_SELECTION_METRIC = f"silhouette_{MIXED_DISTANCE_CONTRACT}"
@@ -329,36 +332,119 @@ class KPrototypesFit:
     backend: str
 
 
+def _restart_seed(random_state: int, restart: int) -> int:
+    """Seed of one restart; report seeds never share a restart."""
+
+    return random_state * KPROTOTYPES_N_INIT + restart
+
+
+def _data_row_starts(
+    matrix: np.ndarray,
+    categorical_idx: list[int],
+    n_clusters: int,
+    random_state: int,
+) -> Callable[[int], dict[str, object]]:
+    """Per-restart start centres taken from real rows of ``matrix``.
+
+    kmodes draws the numeric start centres from a Gaussian around the mean. With many
+    clusters some of them land away from the data and stay empty, so no start works.
+    Rows picked k-means++ style, as K-Means does, are always on the data.
+    """
+
+    numeric_idx = [i for i in range(matrix.shape[1]) if i not in categorical_idx]
+    numeric = matrix[:, numeric_idx].astype(float)
+    codes, _ = encode_features(matrix[:, categorical_idx])
+
+    def start(restart: int) -> dict[str, object]:
+        _, rows = kmeans_plusplus(
+            numeric, n_clusters, random_state=_restart_seed(random_state, restart)
+        )
+        return {"init": [numeric[rows], codes[rows]]}
+
+    return start
+
+
 def _best_valid_restart(
     build_model: Callable[..., KModes | KPrototypes],
     matrix: np.ndarray,
     fit_kwargs: dict[str, object],
     n_clusters: int,
     random_state: int,
+    start_overrides: Callable[[int], dict[str, object]] | None = None,
+    n_jobs: int = 1,
 ) -> tuple[np.ndarray, float] | None:
     """Cheapest valid single restart, skipping restarts that cannot initialize.
 
-    One failed initialization makes kmodes abandon every restart of a fit. Retrying
-    the restarts one at a time, with consecutive seeds, keeps the ones that work.
+    One failed initialization makes kmodes abandon every restart of a fit. Running
+    the restarts one at a time, each with its own seed, keeps the ones that work.
+    ``start_overrides`` maps a restart number to extra model settings, such as the
+    start centres; the restarts run on ``n_jobs`` processes.
     """
 
-    best: tuple[np.ndarray, float] | None = None
-    for restart in range(KPROTOTYPES_N_INIT):
+    def run(restart: int) -> tuple[np.ndarray, float] | None:
         single = build_model(
-            n_init=1, random_state=random_state + restart, n_jobs=1
+            n_init=1,
+            random_state=_restart_seed(random_state, restart),
+            n_jobs=1,
+            **(start_overrides(restart) if start_overrides else {}),
         )
         try:
             labels = single.fit_predict(matrix, **fit_kwargs)
         except ValueError as error:
             if "could not initialize" not in str(error):
                 raise
+            return None
+        return labels, float(single.cost_)
+
+    outcomes = Parallel(n_jobs=n_jobs)(
+        delayed(run)(restart) for restart in range(KPROTOTYPES_N_INIT)
+    )
+    best: tuple[np.ndarray, float] | None = None
+    for outcome in outcomes:
+        if outcome is None:
             continue
-        cost = float(single.cost_)
+        labels, cost = outcome
         if is_valid_partition(labels, n_clusters) and (
             best is None or cost < best[1]
         ):
             best = (labels, cost)
     return best
+
+
+def _fit_from_data_rows(
+    combined_df: pd.DataFrame,
+    categorical_idx: list[int],
+    n_clusters: int,
+    random_state: int,
+    n_jobs: int = 1,
+) -> KPrototypesFit | None:
+    """Fit K-Prototypes with the start centres taken from real data rows."""
+
+    fit_start = perf_counter()
+    matrix = combined_df.to_numpy()
+
+    def build_model(**settings) -> KPrototypes:
+        return KPrototypes(n_clusters=n_clusters, verbose=0, **settings)
+
+    found = _best_valid_restart(
+        build_model,
+        matrix,
+        {"categorical": categorical_idx},
+        n_clusters,
+        random_state,
+        _data_row_starts(matrix, categorical_idx, n_clusters, random_state),
+        n_jobs,
+    )
+    if found is None:
+        return None
+    labels, cost = found
+    return KPrototypesFit(
+        labels=labels,
+        init=DATA_ROW_INIT,
+        cost=cost,
+        fit_seconds=perf_counter() - fit_start,
+        backend="kprototypes",
+    )
 
 
 def fit_kprototypes_by_cost(
@@ -369,8 +455,14 @@ def fit_kprototypes_by_cost(
     init_methods: tuple[str, ...],
     random_state: int,
     verbose: bool = False,
+    row_starts: bool = False,
 ) -> KPrototypesFit:
     """Fit K-Prototypes, K-Modes or K-Means and keep the cheapest valid restart.
+
+    With ``row_starts`` a K-Prototypes fit skips kmodes' own inits and starts every
+    restart from real data rows (k-means++ picks), as K-Means does. kmodes draws
+    numeric start centres from a Gaussian, which is a worse start than K-Means gets
+    and fails outright with many clusters, so a comparison with K-Means needs this.
 
     Restarts are compared by the algorithm's own cost, never by silhouette, so a
     reported silhouette is not the quantity that was optimised. Partitions with an
@@ -386,7 +478,17 @@ def fit_kprototypes_by_cost(
     else:
         backend = "kprototypes"
 
+    if row_starts and backend == "kprototypes":
+        rows_fit = _fit_from_data_rows(
+            combined_df, categorical_idx, n_clusters, random_state, KPROTOTYPES_N_JOBS
+        )
+        if rows_fit is None:
+            msg = "No valid clustering result was produced."
+            raise RuntimeError(msg)
+        return rows_fit
+
     best: KPrototypesFit | None = None
+    init_failed = False
     for init in init_methods if backend != "kmeans_equivalent" else ("k-means++",):
         fit_start = perf_counter()
         if backend == "kmeans_equivalent":
@@ -434,6 +536,7 @@ def fit_kprototypes_by_cost(
                     backend,
                     init,
                 )
+                init_failed = True
                 fallback = _best_valid_restart(
                     build_model,
                     combined_df.to_numpy(),
@@ -471,6 +574,11 @@ def fit_kprototypes_by_cost(
                 backend=backend,
             )
 
+    if best is None and init_failed and backend == "kprototypes":
+        logger.warning("No kprototypes init could start; starting from data rows.")
+        best = _fit_from_data_rows(
+            combined_df, categorical_idx, n_clusters, random_state
+        )
     if best is None:
         msg = "No valid clustering result was produced."
         raise RuntimeError(msg)

@@ -224,6 +224,13 @@ def test_itemset_signature_identifies_identical_blocks():
     assert itemset_signature(a) != itemset_signature(other)
 
 
+def test_itemset_signature_tells_apart_same_named_columns_with_other_values():
+    a = ItemsetBlock(pd.DataFrame({"fp|x": [0, 1, 1, 1]}), "ok", 1)
+    other_binning = ItemsetBlock(pd.DataFrame({"fp|x": [0, 0, 1, 1]}), "ok", 1)
+
+    assert itemset_signature(a) != itemset_signature(other_binning)
+
+
 def test_unknown_algorithm_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="algorithm"):
         run_group(_data(), "dbscan", STUDY, tmp_path)

@@ -8,6 +8,7 @@ pick (highest reference silhouette, ``*_auto``) and, as an upper bound only, the
 setting with the best labelled score (``*_oracle``), which is never tested.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -163,8 +164,17 @@ def setting_table(results: pd.DataFrame, metric: str) -> pd.DataFrame:
     )
 
 
-def stability_table(out_dir: Path, results: pd.DataFrame) -> pd.DataFrame:
-    """Mean pairwise ARI between seeds for each arm and distinct itemset block."""
+def stability_table(
+    out_dir: Path,
+    results: pd.DataFrame,
+    row_order: Callable[[str, int], np.ndarray | None] | None = None,
+) -> pd.DataFrame:
+    """Mean pairwise ARI between seeds for each arm and distinct itemset block.
+
+    ``row_order(dataset, seed)`` gives the indices that put that seed's labels in a
+    common row order, for data whose rows are listed differently per seed (the DEKM
+    image bundles); ``None`` means the saved order already is the common one.
+    """
 
     rows = []
     ok = results[(results["status"] == "ok") & results["seed"].notna()]
@@ -181,7 +191,9 @@ def stability_table(out_dir: Path, results: pd.DataFrame) -> pd.DataFrame:
         path = Path(out_dir) / f"{dataset}__{algorithm}__seeds-{seed}.labels.npz"
         if path not in archives:
             archives[path] = dict(np.load(path)) if path.exists() else {}
-        return archives[path].get(key)
+        labels = archives[path].get(key)
+        order = row_order(dataset, seed) if row_order and labels is not None else None
+        return labels if order is None else labels[order]
 
     for (dataset, algorithm), group in ok.groupby(KEY):
         none_labels = [

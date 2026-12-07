@@ -96,10 +96,17 @@ def build_grid_blocks(
 
 
 def itemset_signature(block: ItemsetBlock) -> str:
-    """Short hash of the itemset columns, so identical blocks can be deduplicated."""
+    """Short hash of the itemset columns' names and values.
 
-    names = "\n".join(sorted(block.columns.columns))
-    return hashlib.sha256(names.encode("utf-8")).hexdigest()[:12]
+    Names alone are not enough: the same itemset name over another binning marks
+    other rows, and such blocks must not be taken for identical ones.
+    """
+
+    digest = hashlib.sha256()
+    for name in sorted(block.columns.columns):
+        digest.update(name.encode("utf-8") + b"|")
+        digest.update(np.packbits(block.columns[name].to_numpy(dtype=bool)).tobytes())
+    return digest.hexdigest()[:12]
 
 
 def _evaluate(

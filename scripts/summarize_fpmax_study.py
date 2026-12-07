@@ -1,8 +1,13 @@
 """Summarise the FP-Max study results into CSV tables."""
 
 import argparse
+from functools import cache
 from pathlib import Path
 
+import numpy as np
+
+from pipeline.study_config import PROJECT_DIR, load_study_config
+from pipeline.study_data import canonical_row_order
 from pipeline.study_stats import (
     EXTERNAL_METRICS,
     load_results,
@@ -17,6 +22,21 @@ from pipeline.study_stats import (
 
 REFERENCE_METRICS = ("ref_silhouette",)
 LABELLED_METRICS = ("acc", "nmi", "ari")
+
+
+def dekm_row_order(dataset: str, seed: int) -> np.ndarray | None:
+    """Common row order of a DEKM text or image dataset's bundles; else ``None``."""
+
+    dekm = load_study_config().dekm
+    if dataset not in (*dekm.text_study_names, *dekm.image_study_names):
+        return None
+    return _bundle_row_order(PROJECT_DIR / dekm.bundle_dir / dekm.bundle_name(dataset, seed))
+
+
+@cache
+def _bundle_row_order(path: Path) -> np.ndarray:
+    with np.load(path, allow_pickle=False) as bundle:
+        return canonical_row_order(bundle["reference"])
 
 
 def main() -> None:
@@ -34,7 +54,7 @@ def main() -> None:
         "status.csv": status_table(results),
         "primary_external.csv": primary_table(results, EXTERNAL_METRICS),
         "primary_reference.csv": primary_table(results, REFERENCE_METRICS),
-        "stability.csv": stability_table(args.results_dir, results),
+        "stability.csv": stability_table(args.results_dir, results, dekm_row_order),
         "methods.csv": method_summary(methods, (*LABELLED_METRICS, *REFERENCE_METRICS)),
         "per_seed_tests.csv": per_seed_table(methods, LABELLED_METRICS),
     }

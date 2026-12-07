@@ -176,6 +176,27 @@ def test_stability_table_uses_saved_labels(tmp_path):
     assert 0.0 < expected < 1.0
 
 
+def test_stability_table_aligns_rows_that_each_seed_orders_differently(tmp_path):
+    labels = np.array([0, 0, 1, 1, 2, 2])
+    permutation = np.array([3, 0, 5, 1, 4, 2])  # seed 1 lists the same rows shuffled
+    orders = {0: np.arange(6), 1: np.argsort(permutation)}
+    rows = []
+    for seed, saved in [(0, labels), (1, labels[permutation])]:
+        rows.append(_row("d", "intuitive", "none", seed, 0.5))
+        np.savez(
+            tmp_path / f"d__intuitive__seeds-{seed}.labels.npz",
+            **{f"none__{seed}": saved},
+        )
+
+    plain = stability_table(tmp_path, _frame(rows))
+    aligned = stability_table(
+        tmp_path, _frame(rows), row_order=lambda _dataset, seed: orders[seed]
+    )
+
+    assert plain["stability_ari"].iloc[0] < 1.0
+    assert aligned["stability_ari"].iloc[0] == pytest.approx(1.0)
+
+
 def test_status_table_keeps_failures_visible():
     rows = [
         _row("d", "intuitive", "none", 0, 0.5),

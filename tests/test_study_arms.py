@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from pipeline import study_arms
+from pipeline.clustering import DATA_ROW_INIT
 from pipeline.study_arms import fit_arm
 from pipeline.study_config import DEFAULT_STUDY_CONFIG_PATH, load_study_config
 from pipeline.study_data import StudyData
@@ -72,10 +73,16 @@ def test_kprototypes_mixed_with_itemsets_runs():
 def test_kprototypes_numeric_only_baseline_uses_the_kprototypes_engine():
     fit = fit_arm(_data(categorical=False), "kprototypes", None, 0, STUDY)
 
-    # Same inits as the FP-Max arms, not the K-Means fallback's k-means++.
+    # Same engine and row starts as the FP-Max arms, not kmodes' Gaussian starts.
     assert fit.status == "ok"
-    assert fit.init in STUDY.kprototypes_init_methods
+    assert fit.init == DATA_ROW_INIT
     assert len(np.unique(fit.labels)) == 2
+
+
+def test_kprototypes_with_itemsets_uses_the_same_row_starts():
+    fit = fit_arm(_data(), "kprototypes", _itemsets(), 0, STUDY)
+
+    assert fit.init == DATA_ROW_INIT
 
 
 class _RecordingModel:

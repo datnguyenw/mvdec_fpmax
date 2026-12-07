@@ -84,6 +84,7 @@ def _fit_kprototypes_family(
             data.n_clusters,
             study.kprototypes_init_methods,
             random_state=seed,
+            row_starts=True,
         )
     except (RuntimeError, ValueError) as error:
         status = STATUS_INVALID if "No valid" in str(error) else STATUS_ERROR

@@ -238,3 +238,15 @@ def test_tfidf_backbone_needs_dekm_rows(tmp_path):
 
     with pytest.raises(ValueError, match="DEKM"):
         tfidf_backbone(data)
+
+
+def test_canonical_row_order_ignores_the_order_the_rows_come_in():
+    from pipeline.study_data import canonical_row_order
+
+    rng = np.random.default_rng(0)
+    rows = rng.random((30, 5)).astype(np.float32)
+    shuffled = rows[rng.permutation(30)]
+
+    assert np.array_equal(
+        rows[canonical_row_order(rows)], shuffled[canonical_row_order(shuffled)]
+    )

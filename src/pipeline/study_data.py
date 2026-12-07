@@ -311,6 +311,19 @@ def load_application_dekm_bundle(path: Path) -> StudyData:
     )
 
 
+def canonical_row_order(reference: np.ndarray) -> np.ndarray:
+    """Indices that sort rows by a hash of their content.
+
+    Image bundles list the images in a different order for every embedding seed.
+    ``labels[canonical_row_order(reference)]`` puts the labels of any seed into the
+    same order, so labellings of different seeds can be compared row by row.
+    """
+
+    rows = np.ascontiguousarray(reference)
+    digests = np.array([hashlib.sha1(row.tobytes()).digest() for row in rows])
+    return np.argsort(digests, kind="stable")
+
+
 def tfidf_backbone(data: StudyData) -> StudyData:
     """The same DEKM study rows, clustered on their tf-idf vectors instead.
 
