@@ -1730,6 +1730,57 @@ def test_direct_joint_head_protocol_changes_only_view2_architecture(monkeypatch)
     mvdec.validate_protocol_dataset_scope(protocol, "REUTERS")
 
 
+def test_direct_joint_head_no_l1_and_full_batch_change_one_setting(monkeypatch):
+    mvdec = _load_mvdec(monkeypatch)
+    base = mvdec.PUBLIC_DIRECT_JOINT_HEAD_PROTOCOL
+    arms = {
+        mvdec.PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID: (
+            "MvDEC-2025-View2-direct-joint-head-no-L1-diagnostic",
+            {"reconstruction_weight": 0.0},
+        ),
+        mvdec.PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID: (
+            "MvDEC-2025-View2-direct-joint-head-full-batch-diagnostic",
+            {"refinement_batch_size_policy": mvdec.FULL_DATASET_BATCH_POLICY},
+        ),
+    }
+    ignored = {"protocol_id", "claim_scope", "decision_provenance"}
+    for protocol_id, (method_name, changed) in arms.items():
+        protocol = mvdec.resolve_mvdec_protocol(
+            protocol_id,
+            kmeans_weight=0.0,
+            greedy_weight=1.0,
+            eigen_direction="largest",
+            target_mode="frozen_snapshot",
+        )
+
+        assert protocol is mvdec.PUBLIC_PROTOCOLS[protocol_id]
+        assert protocol_id in mvdec.PROTOCOL_IDS
+        assert mvdec.protocol_method_name(protocol) == method_name
+        assert protocol.claim_scope.startswith("Controlled diagnostic")
+        assert protocol.decision_provenance
+        differing = {
+            field
+            for field in vars(base)
+            if field not in ignored
+            and getattr(protocol, field) != getattr(base, field)
+        }
+        assert differing == set(changed)
+        for field, value in changed.items():
+            assert getattr(protocol, field) == value
+        mvdec.validate_protocol_dataset_scope(protocol, "REUTERS")
+
+    no_l1 = mvdec.PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL
+    l1_term = no_l1.manifest_contract(0.001)["objective"]["loss_terms"][
+        "L1_reconstruction"
+    ]
+    assert l1_term == {"weight": 0.0, "optimized": False}
+    full_batch = mvdec.PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL
+    schedule = full_batch.manifest_contract(0.001)["schedule"]["refinement"]
+    assert schedule["batch_size"] == "full_dataset"
+    assert mvdec.resolve_refinement_batch_size(full_batch, 10_000, 256) == 10_000
+    assert mvdec.resolve_refinement_batch_size(no_l1, 10_000, 256) == 256
+
+
 def test_release_batch_order_and_dynamic_kmeans_restarts(monkeypatch):
     mvdec = _load_mvdec(monkeypatch)
 

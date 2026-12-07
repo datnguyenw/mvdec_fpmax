@@ -213,6 +213,11 @@ MIN_REFINEMENT_FROZEN_VIEW1_REFINE_LR_1E4_PROTOCOL_ID = (
     "mvdec_2025_frozen_dekm_f_s42_view1_true_bottleneck_refine_lr_1e4_min500_"
     "release_l2_v1"
 )
+# Run A (literal Figure 2 head, Eq. 4 average, release loop) with one setting changed.
+PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID = "mvdec_2025_view2_direct_23_split_no_l1_v1"
+PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID = (
+    "mvdec_2025_view2_direct_23_split_full_batch_v1"
+)
 MIN_REFINEMENT_ALT_KMEANS_REFRESH_INTERVAL = 50
 MIN_REFINEMENT_LOW_REFINEMENT_LEARNING_RATE = 1e-4
 # Sample counts as printed in MvDEC Table 1 (REUTERS-10K and 20NEWS rows disagree

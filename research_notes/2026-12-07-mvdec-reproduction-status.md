@@ -60,9 +60,9 @@ Chi tiết từng thí nghiệm nằm ở `MVDEC_HYPOTHESIS_TESTS_2026-10-24.md`
 
 | Việc | Ghi chú |
 |---|---|
-| Run B: U-Net Fig. 2 head chạy độc lập, seed 42-51 | Đang xếp hàng trên Kaggle (mục 5) |
-| Biến thể Run A bỏ L1 trong refinement | Chưa có protocol. DEKM bỏ decoder khi refine nên đáng thử nếu Run A thiếu |
-| Biến thể Run A full-batch (kiểu DEKM_F) | Chưa có protocol |
+| Run B: U-Net Fig. 2 head chạy độc lập, seed 42-51 | Vẫn `QUEUED` trên Kaggle lúc kiểm tra cuối ngày 2026-12-07 (mục 5) |
+| Run C: Run A thêm seed 52-91 | Đã đẩy lên Kaggle 2026-12-07: kernel `vandatzz/mvdec-figure2-head-fused-s52-91` (version 1), đang `QUEUED` (mục 5) |
+| Run D: biến thể Run A bỏ L1 và full-batch, seed 42-51 | Protocol + notebook sẵn sàng, cần commit + push rồi ghim commit (mục 5) |
 | Nhiều seed cho DEKM_F đứng riêng (hơn 3 seed) | Cần để biết đuôi phân phối có chạm 0.78 / 0.61 không |
 | 20NEWS, RCV1 theo hướng mới | Chỉ làm sau khi REUTERS rõ |
 | Air-pollution (Sec. 5, Table 4-5) | CSV tác giả gửi đúng schema 3765 × 13 nhưng không ra được số của paper; cần dựng lại pipeline địa lý |
@@ -119,6 +119,42 @@ Code đã sửa cho Run B (commit `3341661`):
 Đã kiểm: 199 test pass (`test_mvdec_independent_view2`, `test_mvdec_contract`, `test_mvdec_architecture`,
 `test_data`, `test_mvdec_preprocessing`); cú pháp hai notebook; regex đọc kết quả khớp log thật của seed 42.
 **Chưa kiểm:** chưa chạy thử protocol mới từ đầu đến cuối (cần checkpoint View1 và GPU).
+
+### Run C và Run D (chuẩn bị 2026-12-07, chưa chạy)
+
+Mục tiêu: hàng fused của Table 2 nằm trong phân phối theo seed của mô hình Fig. 2 (tiêu chí ở mục 1).
+Cả hai notebook copy kết quả từng seed sang `/kaggle/working` ngay khi seed xong, và in số seed đạt cả
+ACC lẫn NMI của paper cùng số seed có fused NMI cách View1 dưới 0.001.
+
+**Run C — thêm 40 seed cho Run A.**
+`notebooks/mvdec_2025_figure2_head_fused_reuters_seeds52_91_kaggle.ipynb`
+- Protocol `mvdec_2025_view2_direct_23_split_v1`, ghim cùng commit `848c12d` với Run A. Không cần sửa code.
+- Kaggle: GPU, internet, không cần dataset. Khoảng 4 giờ (40 × 6 phút).
+- Kernel `vandatzz/mvdec-figure2-head-fused-s52-91` (private), đẩy từ `artifacts/kaggle_push/mvdec-figure2-head-fused-s52-91/`.
+  Tải kết quả: `kaggle kernels output vandatzz/mvdec-figure2-head-fused-s52-91 -p artifacts/kaggle_out/fused-s52-91`.
+- Cách đọc: một seed đạt 0.7813 / 0.6141 cùng lúc thì hàng fused nằm trong phân phối của Run A.
+
+**Run D — Run A bỏ L1, và Run A full-batch.**
+`notebooks/mvdec_2025_figure2_head_no_l1_full_batch_reuters_seeds42_51_kaggle.ipynb`
+- `mvdec_2025_view2_direct_23_split_no_l1_v1`: Run A với trọng số L1 = 0 khi refinement (DEKM bỏ decoder).
+- `mvdec_2025_view2_direct_23_split_full_batch_v1`: Run A refine bằng batch toàn bộ dữ liệu (kiểu DEKM_F).
+- Mỗi protocol chỉ khác Run A đúng một thiết lập; test
+  `test_direct_joint_head_no_l1_and_full_batch_change_one_setting` kiểm điều này.
+- `PINNED_COMMIT` đang là chỗ trống: commit + push code rồi điền hash trước khi chạy.
+- Cách đọc: biến thể nào làm fused khác View1 (cột cuối) thì View2 bắt đầu đóng góp; so max fused với
+  Run A.
+
+Code cho Run D:
+- `src/pipeline/mvdec_contract.py`: hai ID mới.
+- `src/representation_learning/MVDEC_dense.py`: hai protocol (dựng từ `PUBLIC_DIRECT_JOINT_HEAD_PROTOCOL`),
+  đăng ký, tên method.
+- `tests/test_mvdec_preprocessing.py`: test mới.
+- Không thêm vào loader `src/pipeline/data.py`: loader đó kiểm chặt trọng số L1 = 1 và batch 256 cho họ
+  protocol này, còn notebook đọc kết quả từ log. Nếu cần audit local các artifact Run D thì phải mở rộng loader.
+
+Đã kiểm: 200 test pass (`test_mvdec_preprocessing`, `test_mvdec_independent_view2`, `test_mvdec_contract`,
+`test_mvdec_architecture`, `test_data`); mọi cell code của hai notebook biên dịch được; cell tổng hợp chạy
+trên log thật của Run A cho đúng số ở mục 5. **Chưa kiểm:** chưa chạy hai protocol mới trên GPU.
 
 ## 6. Quy ước cần biết
 

@@ -89,6 +89,8 @@ from pipeline.mvdec_contract import (
     PAPER_INFORMED_FULL_BATCH_PROTOCOL_ID,
     PAPER_RESOLVED_FULL_BATCH_PROTOCOL_ID,
     PAPER_RESOLVED_RELEASE_L2_FULL_BATCH_PROTOCOL_ID,
+    PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID,
+    PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID,
     REFINEMENT_PROGRESS_UNIT_DATASET_EPOCHS,
     REFINEMENT_PROGRESS_UNIT_KMEANS_REFRESH_WINDOWS,
     REFINEMENT_REPRESENTATION_FUSED,
@@ -177,6 +179,8 @@ PUBLIC_REPRODUCTION_PROTOCOL_IDS = frozenset(
         PUBLIC_ENCODER_BOTTLENECK_PROTOCOL_ID,
         PUBLIC_DIRECT_JOINT_HEAD_PROTOCOL_ID,
         PUBLIC_DIRECT_JOINT_HEAD_L2NORM_PROTOCOL_ID,
+        PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID,
+        PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID,
         *ALIGNED_BALANCED_PROTOCOL_IDS,
         *EQUATION11_PROTOCOL_IDS,
         *INDEPENDENT_DEKM_VIEW2_PROTOCOL_IDS,
@@ -193,6 +197,8 @@ PROTOCOL_IDS = (
     PUBLIC_ENCODER_BOTTLENECK_PROTOCOL_ID,
     PUBLIC_DIRECT_JOINT_HEAD_PROTOCOL_ID,
     PUBLIC_DIRECT_JOINT_HEAD_L2NORM_PROTOCOL_ID,
+    PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID,
+    PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID,
     LITERAL_EQUATION11_PROTOCOL_ID,
     EQUATION11_SMALLEST_FROZEN_PROTOCOL_ID,
     EQUATION11_LARGEST_SELECTED_ONLY_PROTOCOL_ID,
@@ -771,6 +777,42 @@ PUBLIC_DIRECT_JOINT_HEAD_L2NORM_PROTOCOL = replace(
         "MvDEC 2025 Fig. 2 direct View2 head with scale-balanced latent average"
     ),
     fusion_contract=FUSION_ENCODER_L2_NORMALIZED_AVERAGE,
+)
+
+PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL = replace(
+    PUBLIC_DIRECT_JOINT_HEAD_PROTOCOL,
+    protocol_id=PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID,
+    claim_scope=(
+        "Controlled diagnostic: the Fig. 2 direct-head protocol without the L1 "
+        "reconstruction term during refinement; not an exact-paper reproduction"
+    ),
+    reconstruction_weight=0.0,
+    decision_provenance=(
+        (
+            "refinement_reconstruction",
+            "dekm_inherited",
+            "Eq. 11 keeps L1 during refinement, but DEKM drops the decoder "
+            "after pretraining; the paper gives no Eq. 11 weights.",
+        ),
+    ),
+)
+
+PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL = replace(
+    PUBLIC_DIRECT_JOINT_HEAD_PROTOCOL,
+    protocol_id=PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID,
+    claim_scope=(
+        "Controlled diagnostic: the Fig. 2 direct-head protocol refined with "
+        "full-dataset batches as in DEKM_F; not an exact-paper reproduction"
+    ),
+    refinement_batch_size_policy=FULL_DATASET_BATCH_POLICY,
+    decision_provenance=(
+        (
+            "refinement_batch",
+            "paper_table_inference",
+            "Table 2 states the View1 row equals DEKM_F, which refines with "
+            "full-dataset batches.",
+        ),
+    ),
 )
 
 
@@ -1745,6 +1787,10 @@ PUBLIC_PROTOCOLS = {
     PUBLIC_DIRECT_JOINT_HEAD_L2NORM_PROTOCOL_ID: (
         PUBLIC_DIRECT_JOINT_HEAD_L2NORM_PROTOCOL
     ),
+    PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID: PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL,
+    PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID: (
+        PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL
+    ),
     LITERAL_EQUATION11_PROTOCOL_ID: LITERAL_EQUATION11_PROTOCOL,
     EQUATION11_SMALLEST_FROZEN_PROTOCOL_ID: (EQUATION11_SMALLEST_FROZEN_PROTOCOL),
     EQUATION11_LARGEST_SELECTED_ONLY_PROTOCOL_ID: (
@@ -2433,6 +2479,10 @@ def protocol_method_name(protocol: MvdecProtocol) -> str:
         return "MvDEC-2025-View2-direct-joint-head-ablation"
     if protocol.protocol_id == PUBLIC_DIRECT_JOINT_HEAD_L2NORM_PROTOCOL_ID:
         return "MvDEC-2025-View2-direct-joint-head-L2norm-average-ablation"
+    if protocol.protocol_id == PUBLIC_DIRECT_JOINT_HEAD_NO_L1_PROTOCOL_ID:
+        return "MvDEC-2025-View2-direct-joint-head-no-L1-diagnostic"
+    if protocol.protocol_id == PUBLIC_DIRECT_JOINT_HEAD_FULL_BATCH_PROTOCOL_ID:
+        return "MvDEC-2025-View2-direct-joint-head-full-batch-diagnostic"
     if protocol.protocol_id == LITERAL_EQUATION11_PROTOCOL_ID:
         return "MvDEC-2025-Eq11-literal"
     if protocol.protocol_id == PAPER_RESOLVED_FULL_BATCH_PROTOCOL_ID:
