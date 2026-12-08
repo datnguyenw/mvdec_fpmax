@@ -1,0 +1,90 @@
+name: fpmax-shards
+
+# One job per line of shards.json (dataset x binning strategy x report seed).
+# Each job resumes from the results it saved earlier, runs for at most
+# BUDGET_SECONDS, then saves its results as an asset of the fpmax-results release.
+# Push again to continue the shards that are not finished.
+
+on:
+  push:
+    branches: [fpmax-runs]
+
+permissions:
+  contents: write
+
+env:
+  PACK_TAG: fpmax-pack
+  RESULTS_TAG: fpmax-results
+  BUDGET_SECONDS: "18600"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.read.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "shards=$(jq -c . shards.json)" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: plan
+    name: ${{ matrix.dataset }} ${{ matrix.strategy }} s${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.shards) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHARD: ${{ matrix.dataset }}__${{ matrix.strategy }}__s${{ matrix.seed }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch code and data
+        run: |
+          gh release download "$PACK_TAG" -R "$GITHUB_REPOSITORY" -p fpmax_study.zip
+          mkdir work
+          unzip -q fpmax_study.zip -d work
+          pip install -q -r work/requirements-kaggle.txt
+
+      - name: Resume earlier results
+        run: |
+          if gh release download "$RESULTS_TAG" -R "$GITHUB_REPOSITORY" -p "$SHARD.tar.gz"; then
+            tar -xzf "$SHARD.tar.gz" -C work
+            echo "Resumed from $SHARD.tar.gz"
+          else
+            echo "No earlier results"
+          fi
+
+      - name: Run shard
+        working-directory: work
+        run: |
+          set +e
+          PYTHONPATH=src setsid python scripts/launch_fpmax_study.py \
+            --datasets "${{ matrix.dataset }}" --algorithms kprototypes \
+            --out-dir results --workers 1 \
+            --strategies "${{ matrix.strategy }}" --seeds "${{ matrix.seed }}" &
+          pid=$!
+          end=$((SECONDS + BUDGET_SECONDS))
+          while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 30; done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Time budget reached; stopping and saving what is finished."
+            kill -TERM -- "-$pid"
+            sleep 30
+            kill -KILL -- "-$pid" 2>/dev/null
+          fi
+          wait "$pid"
+          echo "launcher exit=$?"
+
+      - name: Save results
+        if: always()
+        working-directory: work
+        run: |
+          if [ ! -d results ]; then exit 0; fi
+          tar -czf "../$SHARD.tar.gz" results
+          gh release upload "$RESULTS_TAG" -R "$GITHUB_REPOSITORY" "../$SHARD.tar.gz" --clobber
+          ls results
