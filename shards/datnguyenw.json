@@ -1,15 +1,5 @@
 [
  {
-  "dataset": "dekm_frgc",
-  "strategy": "kmeans",
-  "seed": 1
- },
- {
-  "dataset": "dekm_frgc",
-  "strategy": "kmeans",
-  "seed": 2
- },
- {
   "dataset": "dekm_coil20",
   "strategy": "uniform",
   "seed": 0,
