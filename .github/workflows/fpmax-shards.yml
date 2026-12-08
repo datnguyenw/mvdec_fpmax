@@ -3,7 +3,8 @@ name: fpmax-shards
 # One job per entry of shards/<repository owner>.json (dataset x binning strategy
 # x report seed, optionally one bin count n_bins), so the same branch splits the
 # work between accounts. A bin-count shard starts from its whole shard's saved
-# results when it has none of its own.
+# results when it has none of its own. A shard with min_supports (a space-separated
+# list) and half (hi or lo) runs only those supports.
 # Each job resumes from the results it saved earlier, runs for at most
 # BUDGET_SECONDS, then saves its results as an asset of the fpmax-results release.
 # Push again to continue the shards that are not finished.
@@ -32,7 +33,7 @@ jobs:
 
   shard:
     needs: plan
-    name: ${{ matrix.dataset }} ${{ matrix.strategy }} s${{ matrix.seed }}${{ matrix.n_bins && format(' b{0}', matrix.n_bins) || '' }}
+    name: ${{ matrix.dataset }} ${{ matrix.strategy }} s${{ matrix.seed }}${{ matrix.n_bins && format(' b{0}', matrix.n_bins) || '' }}${{ matrix.half && format(' {0}', matrix.half) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -43,7 +44,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BASE: ${{ matrix.dataset }}__${{ matrix.strategy }}__s${{ matrix.seed }}
       BINS: ${{ matrix.n_bins }}
-      SHARD: ${{ matrix.dataset }}__${{ matrix.strategy }}__s${{ matrix.seed }}${{ matrix.n_bins && format('__b{0}', matrix.n_bins) || '' }}
+      SUPPORTS: ${{ matrix.min_supports }}
+      SHARD: ${{ matrix.dataset }}__${{ matrix.strategy }}__s${{ matrix.seed }}${{ matrix.n_bins && format('__b{0}', matrix.n_bins) || '' }}${{ matrix.half && format('__{0}', matrix.half) || '' }}
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -75,7 +77,7 @@ jobs:
             --datasets "${{ matrix.dataset }}" --algorithms kprototypes \
             --out-dir results --workers 1 \
             --strategies "${{ matrix.strategy }}" --seeds "${{ matrix.seed }}" \
-            ${BINS:+--n-bins "$BINS"} &
+            ${BINS:+--n-bins "$BINS"}             ${SUPPORTS:+--min-supports $SUPPORTS} &
           pid=$!
           end=$((SECONDS + BUDGET_SECONDS))
           while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 30; done
