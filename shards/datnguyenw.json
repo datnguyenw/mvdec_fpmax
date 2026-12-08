@@ -1,82 +1,27 @@
 [
- {
-  "dataset": "dekm_frgc",
-  "strategy": "kmeans",
-  "seed": 0
- },
- {
-  "dataset": "dekm_frgc",
-  "strategy": "kmeans",
-  "seed": 1
- },
- {
-  "dataset": "dekm_frgc",
-  "strategy": "kmeans",
-  "seed": 2
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "uniform",
-  "seed": 0
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "uniform",
-  "seed": 2
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "quantile",
-  "seed": 0
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "quantile",
-  "seed": 1
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "quantile",
-  "seed": 2
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "kmeans",
-  "seed": 0
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "kmeans",
-  "seed": 1
- },
- {
-  "dataset": "dekm_coil20",
-  "strategy": "kmeans",
-  "seed": 2
- },
- {
-  "dataset": "dekm_tiki_zscore",
-  "strategy": "quantile",
-  "seed": 0
- },
- {
-  "dataset": "dekm_tiki_zscore",
-  "strategy": "quantile",
-  "seed": 1
- },
- {
-  "dataset": "dekm_tiki_zscore",
-  "strategy": "quantile",
-  "seed": 2
- },
- {
-  "dataset": "dekm_tiki_zscore",
-  "strategy": "kmeans",
-  "seed": 0
- },
- {
-  "dataset": "dekm_tiki_zscore",
-  "strategy": "kmeans",
-  "seed": 2
- }
+    {
+        "dataset":  "dekm_frgc",
+        "strategy":  "kmeans",
+        "seed":  0
+    },
+    {
+        "dataset":  "dekm_frgc",
+        "strategy":  "kmeans",
+        "seed":  1
+    },
+    {
+        "dataset":  "dekm_frgc",
+        "strategy":  "kmeans",
+        "seed":  2
+    },
+    {
+        "dataset":  "dekm_coil20",
+        "strategy":  "uniform",
+        "seed":  2
+    },
+    {
+        "dataset":  "dekm_coil20",
+        "strategy":  "kmeans",
+        "seed":  2
+    }
 ]
