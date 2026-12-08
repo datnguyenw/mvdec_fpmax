@@ -1,6 +1,7 @@
 name: fpmax-shards
 
-# One job per line of shards.json (dataset x binning strategy x report seed).
+# One job per entry of shards/<repository owner>.json (dataset x binning strategy
+# x report seed), so the same branch splits the work between accounts.
 # Each job resumes from the results it saved earlier, runs for at most
 # BUDGET_SECONDS, then saves its results as an asset of the fpmax-results release.
 # Push again to continue the shards that are not finished.
@@ -25,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: read
-        run: echo "shards=$(jq -c . shards.json)" >> "$GITHUB_OUTPUT"
+        run: echo "shards=$(jq -c . "shards/${{ github.repository_owner }}.json")" >> "$GITHUB_OUTPUT"
 
   shard:
     needs: plan
