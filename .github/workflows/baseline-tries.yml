@@ -1,0 +1,75 @@
+name: baseline-tries
+
+# Control for the FP-Max study: the no-itemset baseline fitted many times
+# (scripts/run_baseline_tries.py). One job per (backbone, dataset, report seed) of
+# tries/<repository owner>.json. A rerun continues after the tries already saved.
+
+on:
+  push:
+    branches: [baseline-tries]
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.read.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "jobs=$(jq -c . "tries/${{ github.repository_owner }}.json")" >> "$GITHUB_OUTPUT"
+
+  tries:
+    needs: plan
+    name: ${{ matrix.backbone }} ${{ matrix.dataset }} s${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.jobs) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Embedding bundles come from the study packs; the code from its own pack.
+      DATA_TAG: ${{ matrix.backbone == 'mvdec' && 'mvdec-pack' || 'fpmax-pack' }}
+      CODE_TAG: baseline-tries-pack
+      RESULTS_TAG: baseline-tries-results
+      CONFIG: ${{ matrix.backbone == 'mvdec' && 'configs/fpmax_study_mvdec.json' || 'configs/fpmax_study.json' }}
+      NAME: ${{ matrix.backbone }}__${{ matrix.dataset }}__s${{ matrix.seed }}
+    steps:
+      - name: Resume earlier tries
+        run: |
+          mkdir work
+          if gh release download "$RESULTS_TAG" -R "$GITHUB_REPOSITORY" -p "$NAME.tar.gz"; then
+            tar -xzf "$NAME.tar.gz" -C work
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch data and code
+        run: |
+          gh release download "$DATA_TAG" -R "$GITHUB_REPOSITORY" -p fpmax_study.zip
+          unzip -q -o fpmax_study.zip -d work
+          gh release download "$CODE_TAG" -R "$GITHUB_REPOSITORY" -p baseline_code.zip
+          unzip -q -o baseline_code.zip -d work
+          pip install -q -r work/requirements-kaggle.txt
+
+      - name: Run tries
+        working-directory: work
+        run: |
+          PYTHONPATH=src timeout 19000 python scripts/run_baseline_tries.py \
+            --config "$CONFIG" --dataset "${{ matrix.dataset }}" --seed "${{ matrix.seed }}" \
+            --tries "${{ matrix.tries }}" --out-dir "baseline_tries/${{ matrix.backbone }}"
+
+      - name: Save tries
+        if: always()
+        working-directory: work
+        run: |
+          if [ ! -d baseline_tries ]; then exit 0; fi
+          tar -czf "../$NAME.tar.gz" baseline_tries
+          gh release upload "$RESULTS_TAG" -R "$GITHUB_REPOSITORY" "../$NAME.tar.gz" --clobber
+          ls -R baseline_tries

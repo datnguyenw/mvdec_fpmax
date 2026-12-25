@@ -1,0 +1,56 @@
+[
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_usps",
+  "seed": 0,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_usps",
+  "seed": 1,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_usps",
+  "seed": 2,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_coil20",
+  "seed": 0,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_coil20",
+  "seed": 1,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_coil20",
+  "seed": 2,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_frgc",
+  "seed": 0,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_frgc",
+  "seed": 1,
+  "tries": 50
+ },
+ {
+  "backbone": "dekm",
+  "dataset": "dekm_frgc",
+  "seed": 2,
+  "tries": 50
+ }
+]
